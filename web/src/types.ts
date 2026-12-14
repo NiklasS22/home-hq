@@ -28,6 +28,8 @@ export type Proposal = {
   decision: { by: string; at: string; comment: string } | null;
   /** GitHub data only. */
   number?: number; url?: string; draft?: boolean; mergeable?: boolean | null; base?: string;
+  /** New commits arrived after changes were requested, so it is back up for review. */
+  revised?: boolean;
 };
 export type ReviewsData = {
   /** 'github' = live pull requests, 'demo' = seed mock data. */

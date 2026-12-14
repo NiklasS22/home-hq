@@ -298,6 +298,11 @@ function Slide(props: {
         <h3 className="rv-title" title={p.title}>{p.title}</h3>
         {p.draft && <span className="chip" title="Draft pull request: still being built">Draft</span>}
         <span className={`chip ${st.chip}`}>{st.label}</span>
+        {p.revised && (
+          <span className="chip chip-info" title="New commits were pushed after changes were requested">
+            <RotateCcw size={11} /> Updated
+          </span>
+        )}
         <span className="rv-pos muted">{position}</span>
       </div>
 
@@ -363,7 +368,33 @@ function Slide(props: {
         </pre>
       )}
 
-      {p.status === 'pending' ? (
+      {p.status !== 'pending' && (
+        <div className={`rv-decision rv-st-${p.status}`}>
+          <div>
+            <b>{st.label}</b>
+            {p.decision && (
+              <span className="muted">
+                {' '}by {p.decision.by} · <span title={new Date(p.decision.at).toLocaleString()}>{ago(p.decision.at)}</span>
+              </span>
+            )}
+            {p.decision?.comment && <p className="rv-decision-comment">"{p.decision.comment}"</p>}
+          </div>
+          {canUndo && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={locked}
+              onClick={() => run('pending')}
+              title={lockTitle ?? (undoLabel === 'Reopen' ? 'Reopen the pull request' : 'Move back to pending')}
+            >
+              <RotateCcw size={14} /> {undoLabel}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Changes requested is still open: it can be approved, rejected or sent back again directly. */}
+      {(p.status === 'pending' || p.status === 'changes_requested') && (
         compose ? (
           <div className="rv-compose">
             <label className="rv-compose-label" htmlFor={`rv-c-${p.id}`}>
@@ -428,29 +459,6 @@ function Slide(props: {
             </div>
           )
         )
-      ) : (
-        <div className={`rv-decision rv-st-${p.status}`}>
-          <div>
-            <b>{st.label}</b>
-            {p.decision && (
-              <span className="muted">
-                {' '}by {p.decision.by} · <span title={new Date(p.decision.at).toLocaleString()}>{ago(p.decision.at)}</span>
-              </span>
-            )}
-            {p.decision?.comment && <p className="rv-decision-comment">"{p.decision.comment}"</p>}
-          </div>
-          {canUndo && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={locked}
-              onClick={() => run('pending')}
-              title={lockTitle ?? (undoLabel === 'Reopen' ? 'Reopen the pull request' : 'Move back to pending')}
-            >
-              <RotateCcw size={14} /> {undoLabel}
-            </button>
-          )}
-        </div>
       )}
 
       {err && <div className="rv-error" role="alert">{err}</div>}
