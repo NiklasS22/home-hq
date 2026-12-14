@@ -49,6 +49,8 @@ export type Commit = { id: string; branch: string; parents: string[]; msg: strin
 export type GitData = {
   source?: 'github' | 'demo'; warning?: string; url?: string;
   repo: string; head: { branch: string; commit: string }; stages: string[]; branches: Branch[]; commits: Commit[];
+  /** Deployed is derived from release tags; `configured: false` when the repo has none yet. */
+  deploy?: { configured: boolean };
 };
 
 export type Service = { name: string; url: string; description?: string; icon?: string; health?: { status: 'up' | 'down'; code?: number; ms: number } };

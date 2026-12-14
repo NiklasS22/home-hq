@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent } from 'react';
-import { AlertTriangle, ExternalLink, GitBranch } from 'lucide-react';
+import { Activity, AlertTriangle, ChevronDown, ChevronUp, ExternalLink, GitBranch, Kanban, Network } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
 import type { Branch, Commit, GitData } from '../types';
@@ -12,10 +12,34 @@ const LANE_H = 30;
 const PAD_LEFT = 56;
 const PAD_TOP = 34;   // room for tag flags and the HEAD marker above lane 0
 const PAD_BOTTOM = 22;
-const PAD_RIGHT = 84; // room for the "→ open" end caps
+const PAD_RIGHT = 150; // room for the "→ open" end caps and the label of an open branch
 const DOT_R = 5;
 
 const short = (name: string) => name.replace(/^feature\//, '');
+
+// Done stages keep growing, so they show only the newest few until expanded.
+const COLLAPSIBLE = new Set(['Merged', 'Deployed']);
+const COLLAPSED_LIMIT = 3;
+const ACTIVITY_LIMIT = 40;
+
+type Tab = 'board' | 'graph' | 'activity';
+const TABS: { id: Tab; label: string; icon: typeof Kanban }[] = [
+  { id: 'board', label: 'Board', icon: Kanban },
+  { id: 'graph', label: 'Graph', icon: Network },
+  { id: 'activity', label: 'Activity', icon: Activity },
+];
+const TAB_KEY = 'home-hq.git-tab';
+const initialTab = (): Tab => {
+  try {
+    const t = localStorage.getItem(TAB_KEY);
+    if (t === 'board' || t === 'graph' || t === 'activity') return t;
+  } catch { /* storage blocked */ }
+  return 'board';
+};
+
+/** Newest first: higher PR numbers are newer; branches without a PR keep their order. */
+const newestFirst = (items: Branch[]) =>
+  items.map((b, i) => ({ b, i })).sort((x, y) => (y.b.pr ?? -1) - (x.b.pr ?? -1) || x.i - y.i).map((x) => x.b);
 
 type Tip = { commit: Commit; left: number; top: number };
 
@@ -87,6 +111,13 @@ function buildLayout(data: GitData): Layout {
 export function GitTracker() {
   const { data, error } = usePoll<GitData>('/api/git', 15000);
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTabState] = useState<Tab>(initialTab);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    setTip(null);
+    try { localStorage.setItem(TAB_KEY, t); } catch { /* storage blocked */ }
+  };
   const [tip, setTip] = useState<Tip | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -100,7 +131,7 @@ export function GitTracker() {
     if (!layout || scrolled.current || !scrollRef.current) return;
     scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
     scrolled.current = true;
-  }, [layout]);
+  }, [layout, tab]);
 
   if (!data || !layout) {
     return (
@@ -113,7 +144,16 @@ export function GitTracker() {
   const headCommit = data.commits.find((c) => c.id === data.head.commit);
   const colorOf = (name: string) => branchBy.get(name)?.color ?? 'var(--muted)';
   const dim = (names: string[]) => selected !== null && !names.includes(selected);
-  const recent = [...data.commits].sort((a, b) => +new Date(b.at) - +new Date(a.at)).slice(0, 5);
+  const recent = [...data.commits].sort((a, b) => +new Date(b.at) - +new Date(a.at)).slice(0, ACTIVITY_LIMIT);
+  // Deployed is derived from release tags; with none there is no deploy target yet.
+  const deployConfigured = data.deploy?.configured ?? true;
+  const selectedBranch = selected ? branchBy.get(selected) : undefined;
+  const toggleExpanded = (stage: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(stage)) next.delete(stage); else next.add(stage);
+      return next;
+    });
 
   const showTip = (c: Commit) => (e: MouseEvent<SVGGElement> | FocusEvent<SVGGElement>) => {
     const root = rootRef.current?.getBoundingClientRect();
@@ -152,60 +192,112 @@ export function GitTracker() {
           {data.head.commit && <> · HEAD {data.head.branch}@{data.head.commit}</>}
         </span>
       ) : undefined}
+      actions={
+        <div className="gt-tabs" role="tablist" aria-label="Git flow views">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`gt-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`gt-panel-${id}`}
+              className={`gt-tab ${tab === id ? 'is-on' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={13} />
+              {label}
+            </button>
+          ))}
+        </div>
+      }
       mock={data.source === 'demo'}
       flush
     >
       <div className="gt-root" ref={rootRef}>
         {data.warning && <div className="gt-banner">{data.warning}</div>}
-        {/* Feature pipeline */}
-        <div className="gt-pipe" role="list" aria-label="Feature pipeline">
-          {data.stages.map((stage) => {
-            const items = data.branches.filter((b) => b.stage === stage);
-            return (
-              <div className="gt-stage" role="listitem" key={stage}>
-                <div className="gt-stage-head">
-                  <span>{stage}</span>
-                  <span className="gt-count">{items.length}</span>
-                </div>
-                <div className="gt-stage-items">
-                  {items.map((b) => (
-                    <div key={b.name} className="gt-pill-row">
-                      <button
-                        type="button"
-                        className={`gt-pill ${selected === b.name ? 'is-on' : ''} ${dim([b.name]) ? 'is-dim' : ''}`}
-                        style={{ '--c': b.color } as CSSProperties}
-                        aria-pressed={selected === b.name}
-                        title={`${b.feature ?? b.name} (${b.name}${b.pr !== undefined ? `, PR #${b.pr}` : ''}). Click to highlight in the graph.`}
-                        onClick={() => setSelected((s) => (s === b.name ? null : b.name))}
-                      >
-                        <span className="gt-pill-dot" />
-                        <span className="gt-pill-txt">{b.feature ?? short(b.name)}</span>
-                      </button>
-                      {b.url && (
-                        <a
-                          className="gt-pill-link"
-                          href={b.url}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          title={`Open ${prLabel(b)} on GitHub`}
-                          aria-label={`Open ${prLabel(b)} for ${b.feature ?? b.name} on GitHub`}
-                        >
-                          {b.pr !== undefined ? `#${b.pr}` : <ExternalLink size={11} />}
-                        </a>
+        {/* Highlight bar, shared by Graph and Activity */}
+        {selectedBranch && tab !== 'board' && (
+          <div className="gt-hl" style={{ '--c': selectedBranch.color } as CSSProperties}>
+            <span className="gt-pill-dot" />
+            <span className="gt-hl-txt">Highlighting <b>{selectedBranch.feature ?? short(selectedBranch.name)}</b></span>
+            <button type="button" className="gt-clear" onClick={() => setSelected(null)}>Clear</button>
+          </div>
+        )}
+
+        {/* Board: feature pipeline */}
+        {tab === 'board' && (
+          <div className="gt-pipe" role="tabpanel" id="gt-panel-board" aria-labelledby="gt-tab-board">
+            {data.stages.map((stage) => {
+              const all = newestFirst(data.branches.filter((b) => b.stage === stage));
+              const off = stage === 'Deployed' && !deployConfigured && all.length === 0;
+              const collapsible = COLLAPSIBLE.has(stage) && all.length > COLLAPSED_LIMIT;
+              const open = expanded.has(stage);
+              const items = collapsible && !open ? all.slice(0, COLLAPSED_LIMIT) : all;
+              return (
+                <div className={`gt-stage ${off ? 'is-off' : ''}`} key={stage} role="group" aria-label={stage}>
+                  <div className="gt-stage-head">
+                    <span>{stage}</span>
+                    {off ? (
+                      <span className="gt-count gt-count-off" title="No deploy target configured yet">n/a</span>
+                    ) : (
+                      <span className="gt-count">{all.length}</span>
+                    )}
+                  </div>
+                  {off ? (
+                    <div className="gt-off">
+                      <b>Not configured</b>
+                      <span>No deploy target yet. Merged PRs move here once a release tag (e.g. v1.0.0) marks them as deployed.</span>
+                    </div>
+                  ) : (
+                    <div className="gt-stage-items">
+                      {items.map((b) => (
+                        <div key={b.name} className="gt-pill-row">
+                          <button
+                            type="button"
+                            className={`gt-pill ${selected === b.name ? 'is-on' : ''} ${dim([b.name]) ? 'is-dim' : ''}`}
+                            style={{ '--c': b.color } as CSSProperties}
+                            title={`${b.feature ?? b.name} (${b.name}${b.pr !== undefined ? `, PR #${b.pr}` : ''}). Click to show it in the graph.`}
+                            onClick={() => {
+                              setSelected(b.name);
+                              setTab('graph');
+                            }}
+                          >
+                            <span className="gt-pill-dot" />
+                            <span className="gt-pill-txt">{b.feature ?? short(b.name)}</span>
+                          </button>
+                          {b.url && (
+                            <a
+                              className="gt-pill-link"
+                              href={b.url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              title={`Open ${prLabel(b)} on GitHub`}
+                              aria-label={`Open ${prLabel(b)} for ${b.feature ?? b.name} on GitHub`}
+                            >
+                              {b.pr !== undefined ? `#${b.pr}` : <ExternalLink size={11} />}
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                      {collapsible && (
+                        <button type="button" className="gt-more" aria-expanded={open} onClick={() => toggleExpanded(stage)}>
+                          {open ? <><ChevronUp size={12} /> Show less</> : <><ChevronDown size={12} /> Show all {all.length}</>}
+                        </button>
                       )}
                     </div>
-                  ))}
+                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
-        {/* Commit graph */}
-        {data.commits.length === 0 ? (
-          <div className="gt-graph gt-graph-empty muted">No commits yet.</div>
+        {/* Graph: commit graph */}
+        {tab === 'graph' && (data.commits.length === 0 ? (
+          <div className="gt-graph gt-graph-empty muted" role="tabpanel" id="gt-panel-graph" aria-labelledby="gt-tab-graph">No commits yet.</div>
         ) : (
-          <div className="gt-graph" ref={scrollRef} onScroll={hideTip}>
+          <div className="gt-graph" ref={scrollRef} onScroll={hideTip} role="tabpanel" id="gt-panel-graph" aria-labelledby="gt-tab-graph">
             <svg
               width={layout.width}
               height={layout.height}
@@ -284,33 +376,27 @@ export function GitTracker() {
               })}
             </svg>
           </div>
-        )}
+        ))}
 
-        {/* Recent activity */}
-        <div className="gt-activity">
-          <div className="gt-section-title">
-            Recent activity
-            {selected && (
-              <button type="button" className="gt-clear" onClick={() => setSelected(null)}>
-                Clear highlight
-              </button>
-            )}
+        {/* Activity: recent commits */}
+        {tab === 'activity' && (
+          <div className="gt-activity" role="tabpanel" id="gt-panel-activity" aria-labelledby="gt-tab-activity">
+            {recent.length === 0 && <div className="gt-none muted">No activity yet.</div>}
+            <ul className="gt-list">
+              {recent.map((c) => (
+                <li key={c.id} className={`gt-row ${dim([c.branch]) ? 'is-dim' : ''}`}>
+                  <span className="gt-row-dot" style={{ background: colorOf(c.branch) }} title={c.branch} />
+                  <span className="gt-row-msg" title={`${c.msg} (${c.branch})`}>
+                    {c.url ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.msg}</a> : c.msg}
+                    {c.id === headCommit?.id && <span className="gt-row-head">HEAD</span>}
+                  </span>
+                  <span className="gt-row-author">{c.author}</span>
+                  <span className="gt-row-ago">{ago(c.at)}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          {recent.length === 0 && <div className="gt-none muted">No activity yet.</div>}
-          <ul className="gt-list">
-            {recent.map((c) => (
-              <li key={c.id} className={`gt-row ${dim([c.branch]) ? 'is-dim' : ''}`}>
-                <span className="gt-row-dot" style={{ background: colorOf(c.branch) }} title={c.branch} />
-                <span className="gt-row-msg" title={`${c.msg} (${c.branch})`}>
-                  {c.url ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.msg}</a> : c.msg}
-                  {c.id === headCommit?.id && <span className="gt-row-head">HEAD</span>}
-                </span>
-                <span className="gt-row-author">{c.author}</span>
-                <span className="gt-row-ago">{ago(c.at)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        )}
 
         {tip && (
           <div className="gt-tip" role="tooltip" style={{ left: tip.left, top: tip.top }}>
