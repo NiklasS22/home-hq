@@ -2,6 +2,7 @@
 // - Verifies Keycloak access tokens on every /api route except /api/config and /api/health.
 // - Serves dashboard data (agents, reviews, git) from JSON files in DATA_DIR (seeded with mock data).
 // - Exposes a sandboxed, editable file tree rooted at WORKSPACE_DIR.
+// - Monitoring: health checks with a 24 h history for every user; log tails and Keycloak events for admins.
 import express from 'express';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import fs from 'node:fs/promises';
@@ -12,9 +13,16 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { AgentTracker } from './agents.js';
 import { Zigbee2MQTT } from './zigbee.js';
+import { HealthMonitor, LEVELS, LOG_SOURCES, MAX_LINES, httpCheck, linkTargets, readLogs, readSecurityEvents } from './monitoring.js';
 import { decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured } from './github.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+// Time and level on every line, so the Monitoring tab can sort and filter api.log / api.err.log.
+for (const [method, level] of [['log', 'INFO'], ['info', 'INFO'], ['warn', 'WARN'], ['error', 'ERROR']]) {
+  const original = console[method].bind(console);
+  console[method] = (...args) => original(new Date().toISOString(), level, ...args);
+}
 
 const cfg = {
   port: Number(process.env.PORT ?? 3001),
@@ -287,19 +295,24 @@ app.post(
   },
 );
 
+async function loadServices() {
+  let services;
+  try {
+    const { abs } = await resolveInWorkspace('config/services.json');
+    services = JSON.parse(await fs.readFile(abs, 'utf8'));
+  } catch {
+    services = JSON.parse(await fs.readFile(path.join(cfg.seedDir, 'services.json'), 'utf8'));
+  }
+  // services.json is editable by every user: only http(s) links are served or probed (no javascript:, file: etc.).
+  for (const g of services.groups ?? []) {
+    if (Array.isArray(g.items)) g.items = g.items.filter((item) => isHttpUrl(item?.url));
+  }
+  return services;
+}
+
 app.get('/api/services', async (_req, res, next) => {
   try {
-    let services;
-    try {
-      const { abs } = await resolveInWorkspace('config/services.json');
-      services = JSON.parse(await fs.readFile(abs, 'utf8'));
-    } catch {
-      services = JSON.parse(await fs.readFile(path.join(cfg.seedDir, 'services.json'), 'utf8'));
-    }
-    // services.json is editable by every user: only http(s) links are served or probed (no javascript:, file: etc.).
-    for (const g of services.groups ?? []) {
-      if (Array.isArray(g.items)) g.items = g.items.filter((item) => isHttpUrl(item?.url));
-    }
+    const services = await loadServices();
     if (cfg.probeServices) {
       await Promise.all(
         (services.groups ?? []).flatMap((g) =>
@@ -398,6 +411,57 @@ const execFileP = promisify(execFile);
 const restartEnabled = !!cfg.homeRoot && process.platform === 'win32';
 const updateLogs = cfg.homeRoot ? path.join(cfg.homeRoot, '.local', 'logs') : null;
 
+// ---------- monitoring ----------
+const selfHost = !cfg.host || cfg.host === '0.0.0.0' ? '127.0.0.1' : cfg.host === '::' ? '[::1]' : cfg.host.includes(':') ? `[${cfg.host}]` : cfg.host;
+const health = new HealthMonitor({
+  dataDir: cfg.dataDir,
+  targets: async () => {
+    const targets = [
+      { id: 'api', name: 'Home HQ API', kind: 'Dashboard', check: () => httpCheck(`http://${selfHost}:${cfg.port}/api/health`) },
+      { id: 'keycloak', name: 'Keycloak', kind: 'Auth', check: () => httpCheck(`${cfg.keycloakInternalUrl}/realms/${cfg.realm}`) },
+    ];
+    if (zigbee.configured) {
+      targets.push({
+        id: 'zigbee2mqtt', name: 'Zigbee2MQTT', kind: 'Bridge',
+        check: async () => {
+          const st = zigbee.status();
+          if (st.connected && st.bridgeOnline) return { status: 'up', ms: null };
+          if (st.connected) return { status: 'degraded', ms: null, error: 'connected, but the bridge reports offline' };
+          return { status: 'down', ms: null, error: st.error ?? 'not connected' };
+        },
+      });
+    }
+    if (cfg.probeServices) {
+      try { targets.push(...linkTargets(await loadServices())); } catch { /* services.json unreadable: skip links */ }
+    }
+    return targets;
+  },
+});
+
+app.get('/api/monitoring/health', (_req, res) => res.json(health.snapshot()));
+
+app.get('/api/monitoring/zigbee', (_req, res) => {
+  res.json({ zigbee: zigbee.status(), events: zigbee.configured ? zigbee.recentEvents(100) : [] });
+});
+
+app.get('/api/monitoring/logs', requireRole('admin'), async (req, res, next) => {
+  try {
+    const known = new Set([...LOG_SOURCES.map((s) => s.id), 'zigbee2mqtt']);
+    const sources = String(req.query.sources ?? '').split(',').filter((s) => known.has(s));
+    const minLevel = LEVELS.includes(req.query.level) ? req.query.level : 'info';
+    const q = String(req.query.q ?? '').slice(0, 200);
+    const limit = Math.min(Number(req.query.limit) || 300, MAX_LINES);
+    const extra = zigbee.configured
+      ? [{ id: 'zigbee2mqtt', label: 'Zigbee2MQTT', entries: zigbee.logs.map((l) => ({ t: l.at, level: l.level, msg: l.message })) }]
+      : [];
+    res.json(await readLogs(updateLogs, { sources, minLevel, q, limit, extra }));
+  } catch (e) { next(e); }
+});
+
+app.get('/api/monitoring/security', requireRole('admin'), async (_req, res, next) => {
+  try { res.json(await readSecurityEvents(updateLogs)); } catch (e) { next(e); }
+});
+
 async function git(...args) {
   try { return (await execFileP('git', args, { cwd: cfg.homeRoot ?? here, timeout: 5000, windowsHide: true })).stdout.trim(); }
   catch { return null; }
@@ -453,6 +517,7 @@ app.use((err, _req, res, _next) => {
 
 app.listen(cfg.port, cfg.host, () => {
   console.log(`api listening on ${cfg.host ?? ''}:${cfg.port}`);
+  health.start().catch((e) => console.error('[monitoring] health checks failed to start:', e.message));
   console.log(`  issuer    ${issuer}`);
   console.log(`  workspace ${cfg.workspaceDir}`);
   console.log(`  data      ${cfg.dataDir}`);

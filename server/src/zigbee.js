@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const MAX_EVENTS = 200;
+const MAX_LOGS = 300;
 
 /** Accepts http(s)://host:port, ws(s)://host:port or with /api; returns the WebSocket API URL. */
 export function z2mApiUrl(raw, token) {
@@ -29,6 +30,8 @@ export class Zigbee2MQTT {
     this.states = new Map();   // friendly_name -> { payload, at }
     this.availability = new Map(); // friendly_name -> 'online' | 'offline'
     this.events = [];          // { at, type, data } from bridge/event
+    this.logs = [];            // { at, level, message } from bridge/logging
+    this.timeline = [];        // { at, type, data } connection and bridge state changes, for monitoring
     this.pending = new Map();  // transaction -> { resolve, reject, timer }
     this.meta = {};            // ieee -> { room, kind }
     this.seq = 0;
@@ -54,6 +57,7 @@ export class Zigbee2MQTT {
     this.ws = ws;
     ws.addEventListener('open', () => {
       this.connected = true; this.lastError = null; this.backoff = 1000;
+      this.mark('connected');
       console.log(`[zigbee] connected to ${this.safeUrl}`);
     });
     ws.addEventListener('message', (ev) => {
@@ -61,7 +65,7 @@ export class Zigbee2MQTT {
     });
     ws.addEventListener('error', () => { this.lastError = `Cannot reach Zigbee2MQTT at ${this.safeUrl}`; });
     ws.addEventListener('close', () => {
-      if (this.connected) console.log('[zigbee] connection closed');
+      if (this.connected) { console.log('[zigbee] connection closed'); this.mark('disconnected'); }
       this.connected = false; this.bridgeOnline = false;
       for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Zigbee2MQTT disconnected')); }
       this.pending.clear();
@@ -76,8 +80,14 @@ export class Zigbee2MQTT {
 
   onMessage({ topic, payload }) {
     if (typeof topic !== 'string') return;
-    if (topic === 'bridge/state') this.bridgeOnline = (payload?.state ?? payload) === 'online';
-    else if (topic === 'bridge/info') this.info = payload;
+    if (topic === 'bridge/state') {
+      const online = (payload?.state ?? payload) === 'online';
+      if (online !== this.bridgeOnline) this.mark(online ? 'bridge_online' : 'bridge_offline');
+      this.bridgeOnline = online;
+    } else if (topic === 'bridge/logging') {
+      this.logs.push({ at: Date.now(), level: String(payload?.level ?? 'info'), message: String(payload?.message ?? '').slice(0, 2000) });
+      if (this.logs.length > MAX_LOGS) this.logs.splice(0, this.logs.length - MAX_LOGS);
+    } else if (topic === 'bridge/info') this.info = payload;
     else if (topic === 'bridge/devices') this.devices = Array.isArray(payload) ? payload : [];
     else if (topic === 'bridge/event') {
       this.events.push({ at: Date.now(), type: payload?.type, data: payload?.data ?? {} });
@@ -96,6 +106,16 @@ export class Zigbee2MQTT {
     } else if (!topic.startsWith('bridge/') && payload && typeof payload === 'object') {
       this.states.set(topic, { payload, at: Date.now() });
     }
+  }
+
+  mark(type, data = {}) {
+    this.timeline.push({ at: Date.now(), type, data });
+    if (this.timeline.length > MAX_EVENTS) this.timeline.splice(0, this.timeline.length - MAX_EVENTS);
+  }
+
+  /** Bridge events (device joined/left/interviews) and connection changes, newest first. */
+  recentEvents(limit = 100) {
+    return [...this.events, ...this.timeline].sort((a, b) => b.at - a.at).slice(0, limit);
   }
 
   request(name, payload = {}, timeoutMs = 10_000) {

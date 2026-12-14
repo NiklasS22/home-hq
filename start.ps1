@@ -114,6 +114,8 @@ if (Test-Port 8080) {
   $env:KC_BOOTSTRAP_ADMIN_USERNAME = $cfg['KEYCLOAK_ADMIN_USER']
   $env:KC_BOOTSTRAP_ADMIN_PASSWORD = $cfg['KEYCLOAK_ADMIN_PASSWORD']
   $env:DASHBOARD_URL = $cfg['DASHBOARD_URL']
+  # Keycloak's event logger writes successful logins at DEBUG by default; INFO puts them in keycloak.log for the Monitoring tab.
+  $env:KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL = 'info'
   Start-Process -FilePath "$kc\bin\kc.bat" -ArgumentList 'start-dev', '--http-port=8080', "--http-host=$bind", '--import-realm' `
     -WorkingDirectory $kc -WindowStyle Hidden `
     -RedirectStandardOutput "$logs\keycloak.log" -RedirectStandardError "$logs\keycloak.err.log"
