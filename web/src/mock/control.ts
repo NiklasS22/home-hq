@@ -1,5 +1,5 @@
 /**
- * MOCK DATA, to be integrated.
+ * MOCK DATA.
  * Placeholder rooms, scenes and quick actions for the Control tab until
  * Home Assistant (and Zigbee2MQTT through it) is wired up. Changes only
  * live in the browser and are lost on reload.

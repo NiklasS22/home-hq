@@ -1,5 +1,5 @@
 /**
- * MOCK DATA, to be integrated.
+ * MOCK DATA.
  * Placeholder device list for the Devices tab until Home Assistant,
  * Zigbee2MQTT and the router client list are wired up.
  */

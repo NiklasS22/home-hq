@@ -1,4 +1,4 @@
-/* Devices tab (mock data, to be integrated). Uses tokens from index.css. */
+/* Devices tab (mock data). Uses tokens from index.css. */
 .dev-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dev-summary .spacer { flex: 1; }
 .dev-count {

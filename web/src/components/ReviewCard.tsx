@@ -53,8 +53,7 @@ export function ReviewCard() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Proposals decided in this session stay visible in the "Pending" view so the
-  // result (and Undo) can be seen instead of the slide vanishing.
+  // Proposals decided in this session, kept in the "Pending" view so their result and Undo stay visible.
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
   const [composing, setComposing] = useState(false);
 
@@ -393,7 +392,6 @@ function Slide(props: {
         </div>
       )}
 
-      {/* Changes requested is still open: it can be approved, rejected or sent back again directly. */}
       {(p.status === 'pending' || p.status === 'changes_requested') && (
         compose ? (
           <div className="rv-compose">
