@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
-  AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardCheck, Copy, ExternalLink, GitBranch, GitMerge, Pause, Play,
-  RotateCcw, X,
+  AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardCheck, Copy, ExternalLink, GitBranch, GitMerge,
+  GitPullRequest, GitPullRequestClosed, MessageSquareDiff, Pause, Play, RotateCcw, X,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
 import { api } from '../auth';
@@ -37,6 +38,15 @@ const STATUS: Record<Decision, { label: string; chip: string }> = {
   changes_requested: { label: 'Changes requested', chip: 'chip-info' },
   rejected: { label: 'Rejected', chip: 'chip-bad' },
 };
+const STATUS_ICON: Record<Decision, LucideIcon> = {
+  pending: GitPullRequest,
+  approved: GitMerge,
+  changes_requested: MessageSquareDiff,
+  rejected: GitPullRequestClosed,
+};
+const RECENT_MAX = 20;
+/** Last activity: the decision if there is one, otherwise when the pull request was opened. */
+const lastActivity = (p: Proposal) => Math.max(Date.parse(p.created) || 0, p.decision ? Date.parse(p.decision.at) || 0 : 0);
 
 export function ReviewCard() {
   const { data, setData, error } = usePoll<ReviewsData>('/api/reviews', POLL_MS);
@@ -68,6 +78,15 @@ export function ReviewCard() {
     const keep = filter === 'open' ? isOpen : (p: Proposal) => p.status === 'pending';
     return proposals.filter((p) => keep(p) || touched.has(p.id));
   }, [filter, proposals, touched]);
+
+  const recent = useMemo(
+    () => (list.length > 0 ? [] : [...proposals].sort((a, b) => lastActivity(b) - lastActivity(a)).slice(0, RECENT_MAX)),
+    [list.length, proposals],
+  );
+  const pickRecent = (id: string) => {
+    setFilter('all');
+    setSelectedId(id);
+  };
 
   const found = list.findIndex((p) => p.id === selectedId);
   const index = found >= 0 ? found : 0;
@@ -192,6 +211,7 @@ export function ReviewCard() {
                 ? 'No open pull requests.'
                 : live ? 'No pull requests waiting for review.' : 'Nothing to review. Agents are still working.'}
             </p>
+            {recent.length > 0 && <RecentStrip items={recent} onPick={pickRecent} />}
             {filter === 'pending' && openCount > 0 ? (
               <button type="button" className="btn btn-ghost" onClick={() => setFilter('open')}>
                 Show {openCount} open (changes requested)
@@ -233,6 +253,111 @@ export function ReviewCard() {
         </div>
       </div>
     </Card>
+  );
+}
+
+/** Compact, horizontally scrolling row of recent pull requests for the empty state. */
+function RecentStrip({ items, onPick }: { items: Proposal[]; onPick: (id: string) => void }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+
+  const measure = useCallback(() => {
+    const el = rowRef.current;
+    if (!el) return;
+    const start = el.scrollLeft > 1;
+    const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setEdges((e) => (e.start === start && e.end === end ? e : { start, end }));
+  }, []);
+
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el) return;
+    measure();
+    // React registers wheel listeners as passive, so preventDefault needs a native listener.
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      ro.disconnect();
+    };
+  }, [measure, items.length]);
+
+  const page = (dir: number) => {
+    const el = rowRef.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const tiles = Array.from(rowRef.current?.querySelectorAll<HTMLButtonElement>('.rv-recent-tile') ?? []);
+    const at = tiles.indexOf(document.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (e.key === 'ArrowRight') next = Math.min(at + 1, tiles.length - 1);
+    else if (e.key === 'ArrowLeft') next = Math.max(at - 1, 0);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = tiles.length - 1;
+    else return;
+    // Keeps the carousel's own arrow-key handler on `.rv` from running.
+    e.preventDefault();
+    e.stopPropagation();
+    tiles[next]?.focus();
+    tiles[next]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  };
+
+  return (
+    <div className="rv-recent" aria-label="Recent pull requests" role="group">
+      <span className="rv-recent-label">Recent</span>
+      <div className="rv-recent-row">
+        <button
+          type="button"
+          className="rv-recent-nav"
+          style={{ visibility: edges.start ? 'visible' : 'hidden' }}
+          onClick={() => page(-1)}
+          tabIndex={-1}
+          aria-label="Scroll left"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <div
+          ref={rowRef}
+          className={`rv-recent-tiles ${edges.start ? 'fade-start' : ''} ${edges.end ? 'fade-end' : ''}`}
+          onScroll={measure}
+          onKeyDown={onKeyDown}
+        >
+          {items.map((p) => {
+            const Icon = STATUS_ICON[p.status];
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`rv-recent-tile rv-st-${p.status}`}
+                onClick={() => onPick(p.id)}
+                title={`${p.number !== undefined ? `#${p.number} ` : ''}${p.title} (${STATUS[p.status].label})`}
+              >
+                <Icon size={16} className="rv-recent-icon" aria-hidden />
+                <span className="rv-recent-num mono">{p.number !== undefined ? `#${p.number}` : p.agent}</span>
+                <span className="rv-recent-title">{p.title}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className="rv-recent-nav"
+          style={{ visibility: edges.end ? 'visible' : 'hidden' }}
+          onClick={() => page(1)}
+          tabIndex={-1}
+          aria-label="Scroll right"
+        >
+          <ChevronRight size={14} />
+        </button>
+      </div>
+    </div>
   );
 }
 
