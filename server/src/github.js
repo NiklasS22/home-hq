@@ -442,6 +442,8 @@ export function buildGraph({ repo, repoUrl, defaultBranch, mainCommits, prs, bra
     stages: STAGES,
     branches: outBranches,
     commits,
+    // No release tag yet = no deploy target; the UI shows "Not configured" instead of 0.
+    deploy: { configured: newestTag >= 0 },
   };
 }
 
