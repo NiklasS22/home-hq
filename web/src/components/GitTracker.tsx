@@ -14,8 +14,10 @@ const PAD_TOP = 34;   // room for tag flags and the HEAD marker above lane 0
 const PAD_BOTTOM = 22;
 const PAD_RIGHT = 150; // room for the "→ open" end caps and the label of an open branch
 const DOT_R = 5;
+const LABEL_CH = 6.2; // approx. width of one 10px monospace character
+const LABEL_GAP = 12; // min space between two branch labels on the same lane
 
-const short = (name: string) => name.replace(/^feature\//, '');
+const short = (name: string) => name.replace(/^(feature|claude)\//, '');
 
 // Done stages keep growing, so they show only the newest few until expanded.
 const COLLAPSIBLE = new Set(['Merged', 'Deployed']);
@@ -47,7 +49,7 @@ type Layout = {
   width: number;
   height: number;
   pos: Map<string, { x: number; y: number }>;
-  segments: { branch: Branch; x1: number; x2: number; y: number; open: boolean; labelX: number }[];
+  segments: { branch: Branch; x1: number; x2: number; y: number; open: boolean; labelX: number; label: string }[];
   links: { id: string; d: string; color: string; branches: string[] }[];
 };
 
@@ -76,7 +78,21 @@ function buildLayout(data: GitData): Layout {
     const last = pos.get(own[own.length - 1].id)!;
     const tipId = own[own.length - 1].id;
     const open = b.name !== data.head.branch && b.lane !== 0 && !b.merged && !mergedTips.has(tipId);
-    segments.push({ branch: b, x1: first.x, x2: last.x, y: first.y, open, labelX: first.x });
+    segments.push({ branch: b, x1: first.x, x2: last.x, y: first.y, open, labelX: first.x, label: short(b.name) });
+  }
+
+  // Branches that reuse a lane sit close together; shorten a label so it ends before the next one on its lane.
+  const byLane = new Map<number, Layout['segments']>();
+  for (const s of segments) byLane.set(s.y, [...(byLane.get(s.y) ?? []), s]);
+  for (const lane of byLane.values()) {
+    lane.sort((a, b) => a.labelX - b.labelX);
+    lane.forEach((s, i) => {
+      const next = lane[i + 1];
+      if (!next) return;
+      const room = Math.floor((next.labelX - s.labelX - LABEL_GAP) / LABEL_CH);
+      if (s.label.length <= room) return;
+      s.label = room >= 4 ? `${s.label.slice(0, room - 1)}…` : '';
+    });
   }
 
   const links: Layout['links'] = [];
@@ -323,7 +339,12 @@ export function GitTracker() {
                       <text className="gt-open-txt" x={s.x2 + 38} y={s.y + 3.5} fill={s.branch.color}>→ open</text>
                     </>
                   )}
-                  <text className="gt-label" x={s.labelX + 7} y={s.y + 16} fill={s.branch.color}>{short(s.branch.name)}</text>
+                  {s.label && (
+                    <text className="gt-label" x={s.labelX + 7} y={s.y + 16} fill={s.branch.color}>
+                      <title>{s.branch.name}</title>
+                      {s.label}
+                    </text>
+                  )}
                 </g>
               ))}
 
@@ -367,7 +388,7 @@ export function GitTracker() {
                     )}
                     <circle className="gt-hit" cx={p.x} cy={p.y} r={DOT_R + 6} />
                     {isMerge ? (
-                      <circle className="gt-dot gt-merge" cx={p.x} cy={p.y} r={DOT_R} stroke={color} />
+                      <circle className="gt-dot gt-merge" cx={p.x} cy={p.y} r={DOT_R} style={{ stroke: color }} />
                     ) : (
                       <circle className="gt-dot" cx={p.x} cy={p.y} r={isHead ? DOT_R + 1 : DOT_R} fill={color} />
                     )}
