@@ -1,5 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
+
+/**
+ * Extra header control injected by a parent without touching each card, e.g. the panel switcher of the
+ * dashboard's single-card layout. Rendered right before the full screen button.
+ */
+export const CardSwitcher = createContext<ReactNode>(null);
 
 /** Shared card frame. Every dashboard panel uses this so they look the same. */
 export function Card(props: {
@@ -14,6 +20,7 @@ export function Card(props: {
   children: ReactNode;
 }) {
   const [maximized, setMaximized] = useState(false);
+  const switcher = useContext(CardSwitcher);
   const isMax = !!props.expandable && maximized;
 
   // Full screen: Esc exits, page behind does not scroll.
@@ -37,6 +44,7 @@ export function Card(props: {
         <span className="spacer" />
         {props.meta && <span className="card-meta">{props.meta}</span>}
         {props.actions}
+        {switcher}
         {props.expandable && (
           <button
             type="button"
