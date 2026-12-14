@@ -98,6 +98,11 @@ button { font: inherit; color: inherit; }
 .card-meta { color: var(--text-2); font-size: 13px; }
 .card-body { flex: 1; min-height: 0; padding: 14px 16px; overflow: auto; }
 .card-body.flush { padding: 0; }
+.card.card-max {
+  position: fixed; inset: 0; z-index: 100;
+  border-radius: 0; border: 0;
+  background: var(--bg-2);
+}
 
 /* ---------- app shell ---------- */
 .shell { max-width: 1680px; margin: 0 auto; padding: 0 20px 48px; }
