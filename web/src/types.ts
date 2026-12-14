@@ -89,7 +89,38 @@ export type LogsData = {
 
 export type SecuritySeverity = 'low' | 'medium' | 'high' | 'critical';
 export type SecurityEvent = { at: number | null; type: string; severity: SecuritySeverity; title: string; detail: string; ip: string | null; source: string };
-export type SecurityData = { available: boolean; message?: string; events: SecurityEvent[] };
+export type SecurityData = { available: boolean; message?: string; events: SecurityEvent[]; sources?: string[] };
+
+export type RouterInterface = {
+  index: number; name: string; descr: string | null; type: number | null;
+  status: 'up' | 'down' | 'testing' | 'unknown' | 'dormant' | 'notPresent' | 'lowerLayerDown';
+  speedBps: number | null;
+  /** Epoch ms of the last up/down change, from ifLastChange; null when unknown or before the router started. */
+  changedAt: number | null;
+  /** Bits per second since the previous poll; null on the first poll or after a counter reset. */
+  inBps: number | null; outBps: number | null;
+  inBytes: number | null; outBytes: number | null; counters: 32 | 64;
+};
+/** [epoch ms, in bit/s, out bit/s] */
+export type TrafficSample = [number, number, number];
+export type RouterSnmpStatus = {
+  configured: boolean; intervalSec: number; error: string | null; lastOkAt: number | null; lastPollAt: number | null;
+  at?: number; sysDescr?: string | null; sysName?: string | null; uptimeSec?: number | null;
+  /** Names of the interfaces used as WAN and LAN. */
+  wan?: string | null; lan?: string | null; interfaces?: RouterInterface[];
+  history: { wan: TrafficSample[]; lan: TrafficSample[] };
+};
+export type RouterSyslogStatus = {
+  configured: boolean; listening: boolean; error: string | null; address: string | null; port: number | null; routerIp: string;
+  received: number; dropped: number; lastPacketAt: number | null; stored: number;
+};
+export type RouterData = { routerIp: string; snmp: RouterSnmpStatus; syslog: RouterSyslogStatus };
+export type RouterLogEntry = {
+  /** Receive time (epoch ms); `ts` is the router's own timestamp when the line had one. */
+  t: number; ts: number | null; level: LogLevel; app: string | null; msg: string;
+  sec?: { type: string; severity: SecuritySeverity; title: string };
+};
+export type RouterLogData = { syslog: RouterSyslogStatus; lines: RouterLogEntry[]; matched: number };
 
 export type ZigbeeEvent = {
   at: number; type: string;
