@@ -48,3 +48,4 @@
 .sig i { width: 3px; background: var(--border-strong); border-radius: 1px; }
 .sig i.on { background: var(--text-2); }
 .dev-group-title { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.dev-new { height: 18px; font-size: 10px; margin-left: 6px; vertical-align: 2px; }

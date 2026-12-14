@@ -3,7 +3,9 @@ import {
   Battery, BatteryLow, Camera, CircleHelp, Cpu, Lightbulb, Lock, Plug, Radio, Router, Search,
   Speaker, Thermometer, Tv, Wifi, type LucideProps,
 } from 'lucide-react';
-import { devices, type Device, type DeviceKind } from '../mock/devices';
+import { devices as seedDevices, type Device, type DeviceKind } from '../mock/devices';
+import { loadRegistered, saveRegistered } from '../mock/pairing';
+import { RegisterDeviceButton } from './RegisterDevice';
 import { ToBeIntegrated } from './MonitoringTab';
 import './Devices.css';
 
@@ -23,8 +25,12 @@ export function DevicesTab() {
   const [room, setRoom] = useState('all');
   const [status, setStatus] = useState<'all' | Device['status']>('all');
   const [groupBy, setGroupBy] = useState<'room' | 'kind' | 'integration'>('room');
+  const [registered, setRegistered] = useState<Device[]>(loadRegistered);
+  const devices = useMemo(() => [...seedDevices, ...registered], [registered]);
+  const addDevice = (d: Device) => setRegistered((list) => { const next = [...list, d]; saveRegistered(next); return next; });
+  const newIds = useMemo(() => new Set(registered.map((d) => d.id)), [registered]);
 
-  const rooms = useMemo(() => ['all', ...Array.from(new Set(devices.map((d) => d.room))).sort()], []);
+  const rooms = useMemo(() => ['all', ...Array.from(new Set(devices.map((d) => d.room))).sort()], [devices]);
   const counts = {
     total: devices.length,
     online: devices.filter((d) => d.status === 'online').length,
@@ -67,20 +73,21 @@ export function DevicesTab() {
           ))}
         </div>
         <label className="mon-search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search devices" /></label>
+        <RegisterDeviceButton rooms={rooms.filter((r) => r !== 'all' && r !== 'Unassigned')} onAdd={addDevice} />
       </div>
 
       {groups.length === 0 && <p className="muted">No devices match.</p>}
       {groups.map(([name, list]) => (
         <section key={name} className="dev-group">
           <h3 className="dev-group-title">{name} <span className="muted">· {list.length}</span></h3>
-          <div className="dev-grid">{list.map((d) => <DeviceTile key={d.id} d={d} />)}</div>
+          <div className="dev-grid">{list.map((d) => <DeviceTile key={d.id} d={d} isNew={newIds.has(d.id)} />)}</div>
         </section>
       ))}
     </main>
   );
 }
 
-function DeviceTile({ d }: { d: Device }) {
+function DeviceTile({ d, isNew }: { d: Device; isNew?: boolean }) {
   const Ico = ICON[d.kind];
   const st = STATUS[d.status];
   return (
@@ -88,7 +95,7 @@ function DeviceTile({ d }: { d: Device }) {
       <div className="dev-head">
         <span className="dev-icon"><Ico size={18} /></span>
         <div className="dev-title">
-          <b>{d.name}</b>
+          <b>{d.name}{isNew && <span className="chip chip-info dev-new">New</span>}</b>
           <span className="muted">{d.room} · {d.integration}</span>
         </div>
         <span className="dev-status"><span className={`dot ${st.dot}`} />{st.label}</span>
