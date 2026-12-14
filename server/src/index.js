@@ -18,6 +18,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 const cfg = {
   port: Number(process.env.PORT ?? 3001),
+  // Interface to listen on; empty = all (needed inside Docker, where nginx reaches the API over the network).
+  host: process.env.HOST || undefined,
   keycloakPublicUrl: (process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:8080').replace(/\/$/, ''),
   keycloakInternalUrl: (process.env.KEYCLOAK_INTERNAL_URL ?? process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:8080').replace(/\/$/, ''),
   realm: process.env.KEYCLOAK_REALM ?? 'home',
@@ -449,8 +451,8 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: status >= 500 ? 'internal error' : err.message });
 });
 
-app.listen(cfg.port, () => {
-  console.log(`api listening on :${cfg.port}`);
+app.listen(cfg.port, cfg.host, () => {
+  console.log(`api listening on ${cfg.host ?? ''}:${cfg.port}`);
   console.log(`  issuer    ${issuer}`);
   console.log(`  workspace ${cfg.workspaceDir}`);
   console.log(`  data      ${cfg.dataDir}`);

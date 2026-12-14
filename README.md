@@ -65,7 +65,7 @@ Agents (Claude Code) work on a branch `claude/<feature>`, push it and open a PR 
 Requires Docker with Compose.
 
 ```bash
-cp .env.example .env        # then change the two passwords in .env, and set HOME_HQ_HOOK_TOKEN,
+cp .env.example .env        # then set the two passwords in .env (long random values), HOME_HQ_HOOK_TOKEN,
                             # GITHUB_REPO, GITHUB_TOKEN (and optionally DEMO_DATA) for live data
 docker compose up -d --build
 ```
@@ -94,9 +94,10 @@ Set both URLs in `.env` to the server's LAN address, e.g.
 ```
 DASHBOARD_URL=http://homeserver.local:8088
 KEYCLOAK_PUBLIC_URL=http://homeserver.local:8080
+BIND_ADDRESS=0.0.0.0
 ```
 
-then `docker compose up -d`. Note: the login library needs a secure context (HTTPS) on any address other than `localhost`, so for other devices put HTTPS in front (a reverse proxy like Caddy, or Tailscale's HTTPS certificates, planned for later). `DASHBOARD_URL` is only read when the realm is first imported; after that add new redirect URIs in Keycloak admin → Clients → `home-dashboard`.
+then `docker compose up -d`. By default both ports listen on `127.0.0.1` only (`start.ps1` listens on all interfaces when the URLs already use a LAN address); `BIND_ADDRESS` opens them to the LAN. Never forward them on your router. Note: the login library needs a secure context (HTTPS) on any address other than `localhost`, so for other devices put HTTPS in front (a reverse proxy like Caddy, or Tailscale's HTTPS certificates, planned for later). `DASHBOARD_URL` is only read when the realm is first imported; after that add new redirect URIs in Keycloak admin → Clients → `home-dashboard`.
 
 ## Develop
 

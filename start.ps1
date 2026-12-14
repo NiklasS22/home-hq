@@ -1,6 +1,7 @@
 # Runs Home HQ on Windows without Docker:
 #   Keycloak (portable Java 21, dev mode, file database) on http://localhost:8080
 #   Dashboard (Node: API + built web app)              on http://localhost:8088
+# Both listen on localhost only unless BIND_ADDRESS (or a LAN address in the URLs) in .env says otherwise.
 # Everything it downloads goes into .local\ next to this script. Stop with .\stop.ps1
 param([switch]$Rebuild)
 $ErrorActionPreference = 'Stop'
@@ -59,6 +60,19 @@ function Read-EnvFile {
 }
 $cfg = Read-EnvFile
 
+# --- network interface for Keycloak and the dashboard ---
+# BIND_ADDRESS from .env; otherwise localhost only, unless .env already points the URLs at a LAN address.
+function Test-LocalUrl([string]$Url) {
+  if (-not $Url) { return $true }
+  try { $h = ([Uri]$Url).Host } catch { return $true }
+  ($h -eq 'localhost') -or (([Net.IPAddress]::TryParse($h.Trim('[', ']'), [ref]$null)) -and [Net.IPAddress]::IsLoopback([Net.IPAddress]::Parse($h.Trim('[', ']'))))
+}
+$bind = $cfg['BIND_ADDRESS']
+if (-not $bind) {
+  if ((Test-LocalUrl $cfg['DASHBOARD_URL']) -and (Test-LocalUrl $cfg['KEYCLOAK_PUBLIC_URL'])) { $bind = '127.0.0.1' }
+  else { $bind = '0.0.0.0' }
+}
+
 # --- token Claude Code hooks send to the dashboard (generated once, never printed) ---
 if (-not $cfg['HOME_HQ_HOOK_TOKEN']) {
   Set-EnvValue $envFile 'HOME_HQ_HOOK_TOKEN' (New-Secret 40)
@@ -100,7 +114,7 @@ if (Test-Port 8080) {
   $env:KC_BOOTSTRAP_ADMIN_USERNAME = $cfg['KEYCLOAK_ADMIN_USER']
   $env:KC_BOOTSTRAP_ADMIN_PASSWORD = $cfg['KEYCLOAK_ADMIN_PASSWORD']
   $env:DASHBOARD_URL = $cfg['DASHBOARD_URL']
-  Start-Process -FilePath "$kc\bin\kc.bat" -ArgumentList 'start-dev', '--http-port=8080', '--import-realm' `
+  Start-Process -FilePath "$kc\bin\kc.bat" -ArgumentList 'start-dev', '--http-port=8080', "--http-host=$bind", '--import-realm' `
     -WorkingDirectory $kc -WindowStyle Hidden `
     -RedirectStandardOutput "$logs\keycloak.log" -RedirectStandardError "$logs\keycloak.err.log"
   Write-Host 'Keycloak starting (first start takes up to a minute)...'
@@ -122,6 +136,7 @@ if (Test-Port 8088) {
   Write-Host 'Port 8088 already in use, assuming the dashboard is running.'
 } else {
   $env:PORT = '8088'
+  $env:HOST = $bind
   $env:STATIC_DIR = Join-Path $root 'web\dist'
   $env:WORKSPACE_DIR = (Resolve-Path (Join-Path $root $cfg['WORKSPACE_PATH'])).Path
   $env:DATA_DIR = Join-Path $root 'server\data'
