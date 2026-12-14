@@ -10,7 +10,18 @@ import { api } from '../auth';
 import type { Proposal, ReviewsData } from '../types';
 import './ReviewCard.css';
 
-type Filter = 'pending' | 'all';
+/**
+ * pending: waiting for a decision. open: everything not merged or closed yet, so pull requests with
+ * changes requested stay visible while the agent works on them. all: including merged and rejected.
+ */
+type Filter = 'pending' | 'open' | 'all';
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'pending', label: 'Pending' },
+  { id: 'open', label: 'Open' },
+  { id: 'all', label: 'All' },
+];
+const FILTER_KEY = 'hq.review.filter';
+const isOpen = (p: Proposal) => p.status === 'pending' || p.status === 'changes_requested';
 type Decision = Proposal['status'];
 /** The server also sends the PR's base branch for GitHub data. */
 type LiveProposal = Proposal & { base?: string };
@@ -29,7 +40,16 @@ const STATUS: Record<Decision, { label: string; chip: string }> = {
 
 export function ReviewCard() {
   const { data, setData, error } = usePoll<ReviewsData>('/api/reviews', POLL_MS);
-  const [filter, setFilter] = useState<Filter>('pending');
+  const [filter, setFilterState] = useState<Filter>(() => {
+    try {
+      const f = localStorage.getItem(FILTER_KEY);
+      return FILTERS.some((x) => x.id === f) ? (f as Filter) : 'pending';
+    } catch { return 'pending'; }
+  });
+  const setFilter = (f: Filter) => {
+    setFilterState(f);
+    try { localStorage.setItem(FILTER_KEY, f); } catch { /* storage blocked */ }
+  };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,10 +62,13 @@ export function ReviewCard() {
   const live = data?.source === 'github';
   const canDecide = data?.canDecide !== false;
   const pendingCount = proposals.filter((p) => p.status === 'pending').length;
-  const list = useMemo(
-    () => (filter === 'all' ? proposals : proposals.filter((p) => p.status === 'pending' || touched.has(p.id))),
-    [filter, proposals, touched],
-  );
+  const openCount = proposals.filter(isOpen).length;
+  const counts: Record<Filter, number> = { pending: pendingCount, open: openCount, all: proposals.length };
+  const list = useMemo(() => {
+    if (filter === 'all') return proposals;
+    const keep = filter === 'open' ? isOpen : (p: Proposal) => p.status === 'pending';
+    return proposals.filter((p) => keep(p) || touched.has(p.id));
+  }, [filter, proposals, touched]);
 
   const found = list.findIndex((p) => p.id === selectedId);
   const index = found >= 0 ? found : 0;
@@ -92,19 +115,23 @@ export function ReviewCard() {
   const header = {
     icon: <ClipboardCheck size={20} />,
     title: 'Feature review',
-    meta: data ? `${live && data.repo ? `${data.repo} · ` : ''}${pendingCount} pending` : undefined,
+    meta: data
+      ? `${live && data.repo ? `${data.repo} · ` : ''}${pendingCount} pending${openCount > pendingCount ? ` · ${openCount - pendingCount} need changes` : ''}`
+      : undefined,
     mock: data?.source === 'demo',
     actions: (
       <div className="rv-filter" role="group" aria-label="Filter proposals">
-        {(['pending', 'all'] as const).map((f) => (
+        {FILTERS.map((f) => (
           <button
-            key={f}
+            key={f.id}
             type="button"
-            className={`rv-filter-btn ${filter === f ? 'is-on' : ''}`}
-            aria-pressed={filter === f}
-            onClick={() => setFilter(f)}
+            className={`rv-filter-btn ${filter === f.id ? 'is-on' : ''}`}
+            aria-pressed={filter === f.id}
+            onClick={() => setFilter(f.id)}
+            title={f.id === 'open' ? 'Pending and changes requested: everything not merged or closed' : undefined}
           >
-            {f === 'pending' ? 'Pending' : 'All'}
+            {f.label}
+            {data && <span className="rv-filter-count">{counts[f.id]}</span>}
           </button>
         ))}
       </div>
@@ -161,8 +188,16 @@ export function ReviewCard() {
         ) : (
           <div className="rv-empty">
             <ClipboardCheck size={28} />
-            <p>{live ? 'No pull requests waiting for review.' : 'Nothing to review. Agents are still working.'}</p>
-            {filter === 'pending' && proposals.length > 0 && (
+            <p>
+              {filter === 'open'
+                ? 'No open pull requests.'
+                : live ? 'No pull requests waiting for review.' : 'Nothing to review. Agents are still working.'}
+            </p>
+            {filter === 'pending' && openCount > 0 ? (
+              <button type="button" className="btn btn-ghost" onClick={() => setFilter('open')}>
+                Show {openCount} open (changes requested)
+              </button>
+            ) : filter !== 'all' && proposals.length > 0 && (
               <button type="button" className="btn btn-ghost" onClick={() => setFilter('all')}>Show all proposals</button>
             )}
           </div>
