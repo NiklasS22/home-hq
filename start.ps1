@@ -132,6 +132,8 @@ if (Test-Port 8088) {
   $env:GITHUB_TOKEN = $cfg['GITHUB_TOKEN']
   $env:GITHUB_REPO = $cfg['GITHUB_REPO']
   $env:DEMO_DATA = $cfg['DEMO_DATA']
+  # Enables the admin-only "Update and restart" button (runs scripts\update.ps1).
+  $env:HOME_HQ_ROOT = $root
   Start-Process -FilePath 'node' -ArgumentList 'src/index.js' -WorkingDirectory (Join-Path $root 'server') `
     -WindowStyle Hidden -RedirectStandardOutput "$logs\api.log" -RedirectStandardError "$logs\api.err.log"
 }

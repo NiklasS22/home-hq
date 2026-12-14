@@ -11,6 +11,7 @@ import { ServicesSection } from './components/ServicesSection';
 import { ControlTab } from './components/ControlTab';
 import { MonitoringTab } from './components/MonitoringTab';
 import { DevicesTab } from './components/DevicesTab';
+import { RestartButton } from './components/RestartButton';
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -111,6 +112,7 @@ function UserMenu() {
           {isAdmin && (
             <a href={`${config().keycloakUrl}/admin/${config().realm}/console/#/${config().realm}/users`} target="_blank" rel="noreferrer"><UserPlus size={15} />Manage users (Keycloak)</a>
           )}
+          {isAdmin && <RestartButton />}
           <button onClick={() => kc.logout({ redirectUri: location.origin })}><LogOut size={15} />Sign out</button>
         </div>
       )}

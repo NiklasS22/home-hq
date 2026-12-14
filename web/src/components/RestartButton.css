@@ -1,0 +1,22 @@
+/* Update and restart dialog. Uses tokens from index.css. */
+.rs-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 14, 0.7); backdrop-filter: blur(3px); }
+.rs-dialog {
+  width: min(520px, 100%); max-height: calc(100vh - 40px); overflow: auto;
+  background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;
+}
+.rs-head { display: flex; align-items: center; justify-content: space-between; }
+.rs-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; }
+.rs-head h2 svg { color: var(--accent); }
+.rs-dialog p { margin: 0; }
+.rs-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.rs-facts dt { color: var(--muted); }
+.rs-facts dd { margin: 0; color: var(--text-2); }
+.rs-check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.rs-check input { accent-color: var(--accent); }
+.rs-progress { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--radius-sm); background: var(--bg-2); border: 1px solid var(--border); }
+.rs-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: rs-spin 0.8s linear infinite; }
+@keyframes rs-spin { to { transform: rotate(360deg); } }
+.rs-error { color: var(--bad); font-size: 13px; }
+.rs-log { margin: 0; max-height: 220px; overflow: auto; padding: 10px; font: 11px/1.4 var(--mono); background: #071019; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-2); white-space: pre-wrap; }
+.rs-foot { display: flex; justify-content: flex-end; gap: 8px; }
