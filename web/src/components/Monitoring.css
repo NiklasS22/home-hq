@@ -1,4 +1,4 @@
-/* Monitoring tab (mock data). Uses tokens from index.css. */
+/* Monitoring tab. Uses tokens from index.css. */
 .mon, .dev { display: flex; flex-direction: column; gap: 16px; }
 
 .tbi {
@@ -51,6 +51,16 @@
 .hb { width: 6px; height: 18px; border-radius: 2px; background: var(--ok); opacity: 0.75; }
 .hb-degraded { background: var(--warn); opacity: 1; }
 .hb-down { background: var(--bad); opacity: 1; }
+.hb-none { background: var(--border); opacity: 0.6; }
+.svc-kind.bad { color: var(--bad); }
+
+.mon-empty { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--muted); font-size: 13px; }
+
+/* router section (mock until the router is connected) */
+.mon-section { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.mon-section-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; color: var(--text-2); }
+.kpis-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mon-router { height: 340px; }
 
 /* segmented toggle (shared with Devices) */
 .seg { display: flex; gap: 2px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; }
@@ -79,7 +89,7 @@
 }
 .log-tools .mon-search input { width: 110px; }
 .log { font-family: var(--mono); font-size: 12px; padding: 6px 0; background: #071019; min-height: 100%; }
-.log-line { display: grid; grid-template-columns: 70px 50px 120px 1fr; gap: 10px; padding: 3px 16px; }
+.log-line { display: grid; grid-template-columns: 100px 50px 110px 1fr; gap: 10px; padding: 3px 16px; }
 .log-line:hover { background: rgba(255, 255, 255, 0.03); }
 .log-time { color: var(--muted); }
 .log-lv { font-weight: 700; }

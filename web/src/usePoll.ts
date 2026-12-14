@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './auth';
 
-/** Fetch an API resource and refresh it every `ms` milliseconds. */
-export function usePoll<T>(path: string, ms: number) {
+/** Fetch an API resource and refresh it every `ms` milliseconds. A `null` path fetches nothing. */
+export function usePoll<T>(path: string | null, ms: number) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const alive = useRef(true);
+  const current = useRef(path);
+  current.current = path;
 
   const load = useCallback(async () => {
+    if (path == null) return;
     try {
       const d = await api<T>(path);
-      if (!alive.current) return;
+      if (!alive.current || current.current !== path) return;
       setData(d);
       setError(null);
       setUpdatedAt(new Date());
@@ -22,6 +25,7 @@ export function usePoll<T>(path: string, ms: number) {
 
   useEffect(() => {
     alive.current = true;
+    if (path == null) return;
     load();
     const t = setInterval(load, ms);
     return () => {

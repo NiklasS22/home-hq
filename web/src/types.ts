@@ -64,3 +64,35 @@ export type ZigbeeStatus = { configured: boolean; connected: boolean; bridgeOnli
 export type PairingEvent = { at: number; type: 'device_joined' | 'device_interview' | 'device_announce'; data: { friendly_name: string; ieee_address: string; status?: 'started' | 'successful' | 'failed'; supported?: boolean; definition?: { model: string; vendor: string; description: string } | null } };
 export type DevicesData = { zigbee: ZigbeeStatus; devices: import('./mock/devices').Device[]; pairing: { enabled: boolean; endsAt: number | null } };
 export type PairingData = { zigbee: ZigbeeStatus; enabled: boolean; endsAt: number | null; events: PairingEvent[]; devices: import('./mock/devices').Device[] };
+
+export type HealthStatus = 'up' | 'degraded' | 'down';
+export type MonitoredService = {
+  id: string; name: string; kind: string; status: HealthStatus;
+  /** Response time of the last check; null when the check has no latency (Zigbee2MQTT) or got no answer. */
+  ms: number | null; code: number | null; error: string | null;
+  /** Epoch ms. `since` is when the current status began (or when checks started). */
+  checkedAt: number | null; since: number | null;
+  uptime24h: number | null;
+  /** 24 hourly buckets, oldest first; 'none' = no checks in that hour. */
+  history: (HealthStatus | 'none')[];
+};
+export type HealthData = { intervalSec: number; checkedAt: number | null; services: MonitoredService[] };
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type LogEntry = { t: number | null; source: string; level: LogLevel; msg: string };
+export type LogsData = {
+  /** false when the log files don't exist in this setup (Docker); `message` explains. */
+  available: boolean; message?: string;
+  sources: { id: string; label: string; available: boolean; error?: string; truncated?: boolean }[];
+  lines: LogEntry[]; matched: number;
+};
+
+export type SecuritySeverity = 'low' | 'medium' | 'high' | 'critical';
+export type SecurityEvent = { at: number | null; type: string; severity: SecuritySeverity; title: string; detail: string; ip: string | null; source: string };
+export type SecurityData = { available: boolean; message?: string; events: SecurityEvent[] };
+
+export type ZigbeeEvent = {
+  at: number; type: string;
+  data: { friendly_name?: string; ieee_address?: string; status?: string; definition?: { model: string; vendor: string } | null };
+};
+export type ZigbeeMonitorData = { zigbee: ZigbeeStatus; events: ZigbeeEvent[] };
