@@ -49,7 +49,19 @@ cd server && node --check src/index.js              # for every server file you 
 | `start.ps1`, `stop.ps1` | Run on Windows without Docker (portable Java + Keycloak in `.local\`) |
 | `docker-compose.yml` | Run with Docker (Postgres, Keycloak, API, nginx web) |
 | `workspace/` | Example folder shown in the file inspector |
+| `docs/adr/` | Architecture decision records: accepted rules for this repo (`README.md` explains numbering and template) |
 
 Style: match the existing code (Card component, CSS variables, class prefixes per card such as `ag-`, `rv-`,
 `gt-`, lucide-react icons). PowerShell scripts must work in Windows PowerShell 5.1 and pwsh 7. Avoid new npm
 dependencies unless essential.
+
+### Code comments
+
+See [ADR 0001](docs/adr/0001-code-comments.md).
+
+- Comments describe the code as it is now, for a future reader. Write one only for a non-obvious why, an external
+  constraint (GitHub API, Keycloak, Claude Code hooks) or a security/privacy reason; one line where possible.
+- No history or story of the change ("now we…", "fixed…", "changed to…"), no reasoning or doubts, nothing
+  addressed to the reviewer: that goes in the commit message or PR body.
+- Don't restate what the code plainly does. No commented-out code, no `TODO` without a GitHub issue link.
+- Short JSDoc on exported functions, types and fields is fine when it adds what the name and type don't say.
