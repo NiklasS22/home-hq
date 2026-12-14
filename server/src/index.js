@@ -3,6 +3,7 @@
 // - Serves dashboard data (agents, reviews, git) from JSON files in DATA_DIR (seeded with mock data).
 // - Exposes a sandboxed, editable file tree rooted at WORKSPACE_DIR.
 // - Monitoring: health checks with a 24 h history for every user; log tails and Keycloak events for admins.
+// - Router: optional syslog receiver (logs, admins only) and SNMP poller (uptime, interfaces, throughput).
 import express from 'express';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import fs from 'node:fs/promises';
@@ -13,7 +14,10 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { AgentTracker } from './agents.js';
 import { Zigbee2MQTT } from './zigbee.js';
-import { HealthMonitor, LEVELS, LOG_SOURCES, MAX_LINES, httpCheck, linkTargets, readLogs, readSecurityEvents } from './monitoring.js';
+import {
+  HealthMonitor, LEVELS, LOG_SOURCES, MAX_LINES, flagFailedLoginBursts, httpCheck, linkTargets, maskSecrets, readLogs, readSecurityEvents,
+} from './monitoring.js';
+import { RouterSnmp, RouterSyslog } from './router.js';
 import { decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured } from './github.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +49,14 @@ const cfg = {
   zigbee2mqttToken: process.env.ZIGBEE2MQTT_TOKEN ?? '',
   // Checkout root, set by start.ps1. Enables the admin-only update/restart endpoint (Windows native setup only).
   homeRoot: process.env.HOME_HQ_ROOT ? path.resolve(process.env.HOME_HQ_ROOT) : null,
+  routerIp: process.env.ROUTER_IP || '192.168.1.1',
+  // Empty port = syslog receiver off. Empty bind = this PC's address in the router's subnet.
+  routerSyslogPort: Number(process.env.ROUTER_SYSLOG_PORT) || 0,
+  routerSyslogBind: process.env.ROUTER_SYSLOG_BIND ?? '',
+  // Empty community = SNMP polling off.
+  routerSnmpCommunity: process.env.ROUTER_SNMP_COMMUNITY ?? '',
+  routerSnmpInterval: Number(process.env.ROUTER_SNMP_INTERVAL) || 60,
+  routerWanIf: process.env.ROUTER_WAN_IF ?? '',
 };
 const startedAt = new Date().toISOString();
 
@@ -412,6 +424,10 @@ const restartEnabled = !!cfg.homeRoot && process.platform === 'win32';
 const updateLogs = cfg.homeRoot ? path.join(cfg.homeRoot, '.local', 'logs') : null;
 
 // ---------- monitoring ----------
+const routerSyslog = new RouterSyslog({ routerIp: cfg.routerIp, port: cfg.routerSyslogPort, bind: cfg.routerSyslogBind, dataDir: cfg.dataDir });
+const routerSnmp = new RouterSnmp({
+  routerIp: cfg.routerIp, community: cfg.routerSnmpCommunity, intervalSec: cfg.routerSnmpInterval, wanIf: cfg.routerWanIf, dataDir: cfg.dataDir,
+});
 const selfHost = !cfg.host || cfg.host === '0.0.0.0' ? '127.0.0.1' : cfg.host === '::' ? '[::1]' : cfg.host.includes(':') ? `[${cfg.host}]` : cfg.host;
 const health = new HealthMonitor({
   dataDir: cfg.dataDir,
@@ -431,6 +447,18 @@ const health = new HealthMonitor({
         },
       });
     }
+    if (routerSnmp.configured) {
+      targets.push(
+        { id: 'router', name: 'Router (SNMP)', kind: 'Network',
+          check: async () => (routerSnmp.error ? { status: 'down', ms: null, error: routerSnmp.error } : { status: 'up', ms: null }) },
+        { id: 'wan', name: 'Internet (WAN)', kind: 'Network',
+          check: async () => {
+            const st = routerSnmp.wanStatus();
+            if (st == null) return { status: 'degraded', ms: null, error: routerSnmp.error ? 'router not answering' : 'WAN interface not found' };
+            return st === 'up' ? { status: 'up', ms: null } : { status: 'down', ms: null, error: `WAN interface ${st}` };
+          } },
+      );
+    }
     if (cfg.probeServices) {
       try { targets.push(...linkTargets(await loadServices())); } catch { /* services.json unreadable: skip links */ }
     }
@@ -446,20 +474,50 @@ app.get('/api/monitoring/zigbee', (_req, res) => {
 
 app.get('/api/monitoring/logs', requireRole('admin'), async (req, res, next) => {
   try {
-    const known = new Set([...LOG_SOURCES.map((s) => s.id), 'zigbee2mqtt']);
+    const known = new Set([...LOG_SOURCES.map((s) => s.id), 'zigbee2mqtt', 'router']);
     const sources = String(req.query.sources ?? '').split(',').filter((s) => known.has(s));
     const minLevel = LEVELS.includes(req.query.level) ? req.query.level : 'info';
     const q = String(req.query.q ?? '').slice(0, 200);
     const limit = Math.min(Number(req.query.limit) || 300, MAX_LINES);
-    const extra = zigbee.configured
-      ? [{ id: 'zigbee2mqtt', label: 'Zigbee2MQTT', entries: zigbee.logs.map((l) => ({ t: l.at, level: l.level, msg: l.message })) }]
-      : [];
+    const extra = [];
+    if (zigbee.configured) {
+      extra.push({ id: 'zigbee2mqtt', label: 'Zigbee2MQTT', entries: zigbee.logs.map((l) => ({ t: l.at, level: l.level, msg: l.message })) });
+    }
+    if (routerSyslog.configured) {
+      extra.push({ id: 'router', label: 'Router', entries: routerSyslog.entries.map((e) => ({ t: e.t, level: e.level, msg: e.app ? `${e.app}: ${e.msg}` : e.msg })) });
+    }
     res.json(await readLogs(updateLogs, { sources, minLevel, q, limit, extra }));
   } catch (e) { next(e); }
 });
 
 app.get('/api/monitoring/security', requireRole('admin'), async (_req, res, next) => {
-  try { res.json(await readSecurityEvents(updateLogs)); } catch (e) { next(e); }
+  try {
+    const kc = await readSecurityEvents(updateLogs);
+    if (!routerSyslog.configured) return res.json({ ...kc, sources: ['Keycloak'] });
+    const router = flagFailedLoginBursts(routerSyslog.securityEvents(), 'ROUTER_LOGIN_ERROR')
+      .map(({ user, ...e }) => ({ ...e, detail: maskSecrets(e.detail) }));
+    const events = kc.events.concat(router).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 300);
+    res.json({
+      available: true, events, sources: kc.available ? ['Keycloak', 'Router'] : ['Router'],
+      message: kc.available ? undefined : kc.message,
+    });
+  } catch (e) { next(e); }
+});
+
+app.get('/api/monitoring/router', (_req, res) => {
+  const sys = routerSyslog.status();
+  res.json({ routerIp: cfg.routerIp, snmp: routerSnmp.status(), syslog: sys });
+});
+
+app.get('/api/monitoring/router/log', requireRole('admin'), (req, res) => {
+  const minIdx = Math.max(0, LEVELS.indexOf(req.query.level));
+  const securityOnly = req.query.security === '1';
+  const needle = String(req.query.q ?? '').slice(0, 200).toLowerCase();
+  const limit = Math.min(Number(req.query.limit) || 300, MAX_LINES);
+  const matched = routerSyslog.entries.filter((e) =>
+    LEVELS.indexOf(e.level) >= minIdx && (!securityOnly || e.sec) && (!needle || `${e.app ?? ''} ${e.msg}`.toLowerCase().includes(needle)));
+  const lines = matched.slice(-limit).reverse().map((e) => ({ ...e, msg: maskSecrets(e.msg) }));
+  res.json({ syslog: routerSyslog.status(), lines, matched: matched.length });
 });
 
 async function git(...args) {
@@ -517,7 +575,10 @@ app.use((err, _req, res, _next) => {
 
 app.listen(cfg.port, cfg.host, () => {
   console.log(`api listening on ${cfg.host ?? ''}:${cfg.port}`);
-  health.start().catch((e) => console.error('[monitoring] health checks failed to start:', e.message));
+  routerSyslog.start().catch((e) => console.error('[router] syslog receiver failed to start:', e.message));
+  // First SNMP poll before the first health check, so the router and WAN rows start with real data.
+  routerSnmp.start().catch((e) => console.error('[router] SNMP poller failed to start:', e.message))
+    .finally(() => health.start().catch((e) => console.error('[monitoring] health checks failed to start:', e.message)));
   console.log(`  issuer    ${issuer}`);
   console.log(`  workspace ${cfg.workspaceDir}`);
   console.log(`  data      ${cfg.dataDir}`);

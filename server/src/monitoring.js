@@ -294,11 +294,11 @@ export function parseKeycloakEvents(entries) {
   return events;
 }
 
-/** Adds one high event per user (or IP) with FAILED_LOGIN_BURST failed logins inside BURST_WINDOW_MS. */
-export function flagFailedLoginBursts(events) {
+/** Adds one high event per user (or IP) with FAILED_LOGIN_BURST failed logins of `type` inside BURST_WINDOW_MS. */
+export function flagFailedLoginBursts(events, type = 'LOGIN_ERROR') {
   const groups = new Map();
   for (const e of events) {
-    if (e.type !== 'LOGIN_ERROR' || e.at == null) continue;
+    if (e.type !== type || e.at == null) continue;
     const key = e.user ?? e.ip ?? '?';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(e);
@@ -311,8 +311,8 @@ export function flagFailedLoginBursts(events) {
       while (list[end].at - list[start].at > BURST_WINDOW_MS) start++;
       if (end - start + 1 >= FAILED_LOGIN_BURST) {
         const ips = [...new Set(list.slice(start, end + 1).map((x) => x.ip).filter(Boolean))];
-        bursts.push({ at: list[end].at, type: 'LOGIN_ERROR_BURST', severity: 'high', title: 'Repeated failed logins',
-          detail: `${end - start + 1} failed logins for ${key.startsWith('user ') ? key : `"${key}"`} within 15 min`, ip: ips.join(', ') || null, source: 'Keycloak' });
+        bursts.push({ at: list[end].at, type: `${type}_BURST`, severity: 'high', title: 'Repeated failed logins',
+          detail: `${end - start + 1} failed logins for ${key.startsWith('user ') ? key : `"${key}"`} within 15 min`, ip: ips.join(', ') || null, source: list[end].source });
         start = end + 1;
       }
     }
