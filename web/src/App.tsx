@@ -9,17 +9,29 @@ import { FileInspector } from './components/FileInspector';
 import { GitTracker } from './components/GitTracker';
 import { ServicesSection } from './components/ServicesSection';
 import { ControlTab } from './components/ControlTab';
+import { MonitoringTab } from './components/MonitoringTab';
+import { DevicesTab } from './components/DevicesTab';
 
-type Tab = 'dashboard' | 'control';
+const TABS = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'monitoring', label: 'Monitoring' },
+  { id: 'devices', label: 'Devices' },
+  { id: 'control', label: 'Control' },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+const tabFromHash = (): Tab => TABS.find((t) => `#${t.id}` === location.hash)?.id ?? 'dashboard';
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>(() => (location.hash === '#control' ? 'control' : 'dashboard'));
-  useEffect(() => { history.replaceState(null, '', tab === 'control' ? '#control' : '#'); }, [tab]);
+  const [tab, setTab] = useState<Tab>(tabFromHash);
+  useEffect(() => { history.replaceState(null, '', tab === 'dashboard' ? '#' : `#${tab}`); }, [tab]);
 
   return (
     <div className="shell">
       <TopBar tab={tab} setTab={setTab} />
-      {tab === 'dashboard' ? <Dashboard /> : <ControlTab />}
+      {tab === 'dashboard' && <Dashboard />}
+      {tab === 'monitoring' && <MonitoringTab />}
+      {tab === 'devices' && <DevicesTab />}
+      {tab === 'control' && <ControlTab />}
     </div>
   );
 }
@@ -49,8 +61,9 @@ function TopBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
     <header className="topbar">
       <div className="brand"><span className="brand-mark"><House size={17} /></span>Home HQ</div>
       <nav className="tabs" role="tablist">
-        <button className="tab" role="tab" aria-selected={tab === 'dashboard'} onClick={() => setTab('dashboard')}>Dashboard</button>
-        <button className="tab" role="tab" aria-selected={tab === 'control'} onClick={() => setTab('control')}>Control</button>
+        {TABS.map((t) => (
+          <button key={t.id} className="tab" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>
+        ))}
       </nav>
       <span className="spacer" />
       <div className="stats">
