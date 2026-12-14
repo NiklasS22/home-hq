@@ -92,10 +92,40 @@
 .rv-error { font-size: 12px; color: var(--bad); }
 
 .rv-empty {
-  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px;
   color: var(--muted); text-align: center; padding: 16px;
 }
 .rv-empty p { margin: 0; color: var(--text-2); }
+
+/* Recent pull requests in the empty state: fixed-size tiles, about five visible, scrolls sideways. */
+.rv-recent { width: min(100%, 470px); display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.rv-recent-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.rv-recent-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; align-items: center; gap: 4px; }
+.rv-recent-nav {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; padding: 0;
+  background: var(--card-2); border: 1px solid var(--border); color: var(--text-2);
+}
+.rv-recent-nav:hover { color: var(--accent); border-color: var(--border-strong); }
+.rv-recent-tiles {
+  display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; padding: 2px;
+  scroll-snap-type: x proximity; scroll-padding-inline: 2px; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.rv-recent-tiles::-webkit-scrollbar { display: none; }
+.rv-recent-tiles.fade-start { mask-image: linear-gradient(to right, transparent, #000 18px); }
+.rv-recent-tiles.fade-end { mask-image: linear-gradient(to left, transparent, #000 18px); }
+.rv-recent-tiles.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent); }
+.rv-recent-tile {
+  --rv-c: var(--warn);
+  flex: 0 0 74px; height: 66px; scroll-snap-align: start; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 4px 6px; border-radius: 8px; min-width: 0;
+  background: var(--card-2); border: 1px solid var(--border); border-top: 2px solid var(--rv-c); color: var(--text-2);
+}
+.rv-recent-tile:hover { border-color: var(--border-strong); border-top-color: var(--rv-c); color: var(--text); }
+.rv-recent-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rv-recent-icon { color: var(--rv-c); flex: none; }
+.rv-recent-num { font-size: 11px; font-weight: 700; color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-recent-title { font-size: 10.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- filmstrip ---------- */
 .rv-strip {
