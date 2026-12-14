@@ -85,7 +85,7 @@ First start takes about a minute (Keycloak imports the `home` realm). Then:
 
 ### Workspace folder
 
-The file inspector shows `WORKSPACE_PATH` from `.env` (default `./workspace`). Point it at your real config folder (for example your Home Assistant config) to edit it from the dashboard. Every logged-in user can edit these files, so only mount what you're comfortable with. The API refuses paths outside the folder, binary files and files over 1 MB, and refuses to overwrite a file that changed on disk since you opened it.
+The file inspector shows `WORKSPACE_PATH` from `.env` (default `./workspace`). Point it at your real config folder (for example your Home Assistant config) to edit it from the dashboard. Every logged-in user can edit these files, so only mount what you're comfortable with. The API refuses paths outside the folder (also through symlinks), hidden files and folders such as `.env`, `.git` or `.claude`, binary files and files over 1 MB, and refuses to overwrite a file that changed on disk since you opened it.
 
 ### Accessing from other devices
 
@@ -121,11 +121,16 @@ cd web && npm install && npm run dev               # UI on :5173, proxies /api
 
 1. Plug in a Zigbee coordinator (e.g. Sonoff ZBDongle-E/P) and run [Zigbee2MQTT](https://www.zigbee2mqtt.io/) with
    an MQTT broker (e.g. Mosquitto).
-2. In Zigbee2MQTT's `configuration.yaml` enable the frontend on a free port (8080 is taken by Keycloak):
+2. In Zigbee2MQTT's `configuration.yaml` enable the frontend on a free port (8080 is taken by Keycloak). Its API can
+   pair and control every device, so keep it off the internet: listen on localhost when Zigbee2MQTT runs on the
+   same PC, and set an `auth_token` (a long random string) when it has to listen on the LAN:
    ```yaml
    frontend:
      enabled: true
      port: 8099
+     host: 127.0.0.1     # or the LAN address, together with auth_token
+     # auth_token: <long random string>
    ```
-3. Add `ZIGBEE2MQTT_URL=http://localhost:8099` to `.env` and restart Home HQ. The Devices tab then shows a "Live"
-   banner and admins can pair devices with **Register device**.
+3. Add `ZIGBEE2MQTT_URL=http://localhost:8099` (and `ZIGBEE2MQTT_TOKEN=` with the same `auth_token`, if set) to
+   `.env` and restart Home HQ. The token stays on the server; the browser only talks to the Home HQ API. The Devices
+   tab then shows a "Live" banner and admins can pair devices with **Register device**.
