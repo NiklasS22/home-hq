@@ -57,6 +57,8 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITHUB_REPO: ${GITHUB_REPO:-}
       DEMO_DATA: ${DEMO_DATA:-false}
+      ZIGBEE2MQTT_URL: ${ZIGBEE2MQTT_URL:-}
+      ZIGBEE2MQTT_TOKEN: ${ZIGBEE2MQTT_TOKEN:-}
     volumes:
       - ${WORKSPACE_PATH:-./workspace}:/workspace
       - api-data:/data

@@ -57,3 +57,8 @@ export type Service = { name: string; url: string; description?: string; icon?: 
 export type ServicesData = { _note?: string; groups: { name: string; items: Service[] }[] };
 
 export type FileEntry = { path: string; size: number; mtime: number };
+
+export type ZigbeeStatus = { configured: boolean; connected: boolean; bridgeOnline: boolean; error: string | null; version: string | null; coordinator: string | null };
+export type PairingEvent = { at: number; type: 'device_joined' | 'device_interview' | 'device_announce'; data: { friendly_name: string; ieee_address: string; status?: 'started' | 'successful' | 'failed'; supported?: boolean; definition?: { model: string; vendor: string; description: string } | null } };
+export type DevicesData = { zigbee: ZigbeeStatus; devices: import('./mock/devices').Device[]; pairing: { enabled: boolean; endsAt: number | null } };
+export type PairingData = { zigbee: ZigbeeStatus; enabled: boolean; endsAt: number | null; events: PairingEvent[]; devices: import('./mock/devices').Device[] };

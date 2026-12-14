@@ -134,6 +134,8 @@ if (Test-Port 8088) {
   $env:DEMO_DATA = $cfg['DEMO_DATA']
   # Enables the admin-only "Update and restart" button (runs scripts\update.ps1).
   $env:HOME_HQ_ROOT = $root
+  $env:ZIGBEE2MQTT_URL = $cfg['ZIGBEE2MQTT_URL']
+  $env:ZIGBEE2MQTT_TOKEN = $cfg['ZIGBEE2MQTT_TOKEN']
   Start-Process -FilePath 'node' -ArgumentList 'src/index.js' -WorkingDirectory (Join-Path $root 'server') `
     -WindowStyle Hidden -RedirectStandardOutput "$logs\api.log" -RedirectStandardError "$logs\api.err.log"
 }

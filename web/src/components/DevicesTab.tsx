@@ -1,9 +1,13 @@
-import { useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
   Battery, BatteryLow, Camera, CircleHelp, Cpu, Lightbulb, Lock, Plug, Radio, Router, Search,
   Speaker, Thermometer, Tv, Wifi, type LucideProps,
 } from 'lucide-react';
-import { devices, type Device, type DeviceKind } from '../mock/devices';
+import { devices as seedDevices, type Device, type DeviceKind } from '../mock/devices';
+import { api } from '../auth';
+import { usePoll } from '../usePoll';
+import type { DevicesData } from '../types';
+import { RegisterDeviceButton } from './RegisterDevice';
 import { ToBeIntegrated } from './MonitoringTab';
 import './Devices.css';
 
@@ -23,8 +27,16 @@ export function DevicesTab() {
   const [room, setRoom] = useState('all');
   const [status, setStatus] = useState<'all' | Device['status']>('all');
   const [groupBy, setGroupBy] = useState<'room' | 'kind' | 'integration'>('room');
+  const live = usePoll<DevicesData>('/api/devices', 5000);
+  const zigbee = live.data?.zigbee;
+  const isLive = !!zigbee?.configured;
+  const devices = useMemo(() => (isLive ? live.data?.devices ?? [] : seedDevices), [isLive, live.data]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => { api<{ isAdmin?: boolean }>('/api/me').then((me) => setIsAdmin(!!me.isAdmin)).catch(() => {}); }, []);
+  const [newIds, setNewIds] = useState<Set<string>>(new Set());
+  const onRegistered = (id: string) => { setNewIds((s) => new Set(s).add(id)); live.reload(); };
 
-  const rooms = useMemo(() => ['all', ...Array.from(new Set(devices.map((d) => d.room))).sort()], []);
+  const rooms = useMemo(() => ['all', ...Array.from(new Set(devices.map((d) => d.room))).sort()], [devices]);
   const counts = {
     total: devices.length,
     online: devices.filter((d) => d.status === 'online').length,
@@ -49,7 +61,7 @@ export function DevicesTab() {
 
   return (
     <main className="dev">
-      <ToBeIntegrated what="Mock device list. Real devices come from Home Assistant, Zigbee2MQTT and the router client list later." />
+      <SourceBanner zigbee={zigbee} />
 
       <div className="dev-summary">
         <button className={`dev-count ${status === 'all' ? 'on' : ''}`} onClick={() => setStatus('all')}><b>{counts.total}</b> Devices</button>
@@ -67,20 +79,21 @@ export function DevicesTab() {
           ))}
         </div>
         <label className="mon-search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search devices" /></label>
+        {isAdmin && <RegisterDeviceButton zigbee={zigbee} rooms={rooms.filter((r) => r !== 'all' && r !== 'Unassigned')} onRegistered={onRegistered} />}
       </div>
 
-      {groups.length === 0 && <p className="muted">No devices match.</p>}
+      {groups.length === 0 && <p className="muted">{devices.length === 0 && isLive ? 'No Zigbee devices yet. Use Register device to pair the first one.' : 'No devices match.'}</p>}
       {groups.map(([name, list]) => (
         <section key={name} className="dev-group">
           <h3 className="dev-group-title">{name} <span className="muted">· {list.length}</span></h3>
-          <div className="dev-grid">{list.map((d) => <DeviceTile key={d.id} d={d} />)}</div>
+          <div className="dev-grid">{list.map((d) => <DeviceTile key={d.id} d={d} isNew={newIds.has(d.id)} />)}</div>
         </section>
       ))}
     </main>
   );
 }
 
-function DeviceTile({ d }: { d: Device }) {
+function DeviceTile({ d, isNew }: { d: Device; isNew?: boolean }) {
   const Ico = ICON[d.kind];
   const st = STATUS[d.status];
   return (
@@ -88,7 +101,7 @@ function DeviceTile({ d }: { d: Device }) {
       <div className="dev-head">
         <span className="dev-icon"><Ico size={18} /></span>
         <div className="dev-title">
-          <b>{d.name}</b>
+          <b>{d.name}{isNew && <span className="chip chip-info dev-new">New</span>}</b>
           <span className="muted">{d.room} · {d.integration}</span>
         </div>
         <span className="dev-status"><span className={`dot ${st.dot}`} />{st.label}</span>
@@ -96,7 +109,7 @@ function DeviceTile({ d }: { d: Device }) {
       <div className="dev-state">{d.state}</div>
       {d.note && <div className="dev-note">{d.note}</div>}
       <div className="dev-meta">
-        <span title="Last seen">{rel(d.lastSeenMin)}</span>
+        <span title="Last seen">{d.lastSeenMin == null ? 'never seen' : rel(d.lastSeenMin)}</span>
         {d.battery != null && (
           <span className={d.battery < 20 ? 'bad' : ''} title="Battery">
             {d.battery < 20 ? <BatteryLow size={14} /> : <Battery size={14} />}{d.battery} %
@@ -115,5 +128,26 @@ function SignalBars({ v }: { v: number }) {
     <span className="sig" aria-label={`signal ${v}%`}>
       {[1, 2, 3, 4].map((i) => <i key={i} className={i <= n ? 'on' : ''} style={{ height: 3 + i * 2 }} />)}
     </span>
+  );
+}
+
+function SourceBanner({ zigbee }: { zigbee?: DevicesData['zigbee'] }) {
+  if (!zigbee) return null;
+  if (!zigbee.configured) {
+    return <ToBeIntegrated what="Demo devices. Set ZIGBEE2MQTT_URL in .env (address of your Zigbee2MQTT frontend) and restart to see your real Zigbee devices and pair new ones." />;
+  }
+  if (!zigbee.connected) {
+    return (
+      <div className="dev-src dev-src-bad">
+        <span className="chip chip-bad">Zigbee2MQTT offline</span>
+        <span className="muted">{zigbee.error ?? 'Connecting…'} Check that Zigbee2MQTT runs and its frontend is enabled.</span>
+      </div>
+    );
+  }
+  return (
+    <div className="dev-src">
+      <span className="chip chip-ok"><span className="dot dot-ok" />Live</span>
+      <span className="muted">Zigbee devices from Zigbee2MQTT{zigbee.version ? ` ${zigbee.version}` : ''}{zigbee.coordinator ? ` · coordinator ${zigbee.coordinator}` : ''}{zigbee.bridgeOnline ? '' : ' · bridge reports offline'}</span>
+    </div>
   );
 }

@@ -111,3 +111,20 @@ cd web && npm install && npm run dev               # UI on :5173, proxies /api
 - `GET /api/agents`: live Claude Code sessions from `POST /api/agent-events` (hooks, Bearer `HOME_HQ_HOOK_TOKEN`).
 - `GET /api/reviews`, `POST /api/reviews/:id/decision`, `GET /api/git`: GitHub (`GITHUB_REPO`, `GITHUB_TOKEN`).
 - With `DEMO_DATA=true` all three serve the seed data from `server/seed/` instead.
+- `GET /api/devices`, `GET|POST /api/devices/pairing`, `PUT /api/devices/:ieee`: Zigbee devices and pairing through
+  Zigbee2MQTT's frontend WebSocket API (`ZIGBEE2MQTT_URL`, optional `ZIGBEE2MQTT_TOKEN`). Pairing and renaming need
+  the `admin` role. Rooms and device types are kept in `DATA_DIR/devices.json`. Without `ZIGBEE2MQTT_URL` the
+  Devices tab shows demo devices.
+
+### Connecting Zigbee devices
+
+1. Plug in a Zigbee coordinator (e.g. Sonoff ZBDongle-E/P) and run [Zigbee2MQTT](https://www.zigbee2mqtt.io/) with
+   an MQTT broker (e.g. Mosquitto).
+2. In Zigbee2MQTT's `configuration.yaml` enable the frontend on a free port (8080 is taken by Keycloak):
+   ```yaml
+   frontend:
+     enabled: true
+     port: 8099
+   ```
+3. Add `ZIGBEE2MQTT_URL=http://localhost:8099` to `.env` and restart Home HQ. The Devices tab then shows a "Live"
+   banner and admins can pair devices with **Register device**.
