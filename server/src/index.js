@@ -99,19 +99,32 @@ async function writeData(name, value) {
 }
 
 // ---------- workspace sandbox ----------
+const inside = (root, p) => p === root || p.startsWith(root + path.sep);
+
 async function resolveInWorkspace(rel) {
   if (typeof rel !== 'string' || rel.includes('\0')) throw httpError(400, 'bad path');
   const root = await fs.realpath(cfg.workspaceDir);
   const target = path.resolve(root, rel.replace(/^\/+/, ''));
-  if (target !== root && !target.startsWith(root + path.sep)) throw httpError(403, 'outside workspace');
-  // Follow symlinks for existing files and re-check, so links can't escape the sandbox.
-  try {
-    const real = await fs.realpath(target);
-    if (real !== root && !real.startsWith(root + path.sep)) throw httpError(403, 'outside workspace');
-    return { root, abs: real };
-  } catch (err) {
-    if (err.status) throw err;
-    return { root, abs: target };
+  if (!inside(root, target)) throw httpError(403, 'outside workspace');
+  // Hidden files and folders (.env, .git, .claude, .ssh) can hold secrets or run code: same rule as the tree.
+  const parts = path.relative(root, target).split(path.sep);
+  if (parts.some((p) => p.startsWith('.') && p !== '.env.example') || parts.some((p) => IGNORED_DIRS.has(p))) {
+    throw httpError(403, 'hidden path');
+  }
+  // Resolve symlinks on the deepest existing ancestor too, so a linked folder can't point a new file outside.
+  let existing = target;
+  let rest = '';
+  for (;;) {
+    try {
+      const real = await fs.realpath(existing);
+      const abs = rest ? path.join(real, rest) : real;
+      if (!inside(root, abs)) throw httpError(403, 'outside workspace');
+      return { root, abs };
+    } catch (err) {
+      if (err.status || err.code !== 'ENOENT' || existing === root) throw err.status ? err : httpError(400, 'bad path');
+      rest = rest ? path.join(path.basename(existing), rest) : path.basename(existing);
+      existing = path.dirname(existing);
+    }
   }
 }
 
@@ -141,6 +154,10 @@ function looksBinary(buf) {
 }
 
 // ---------- service probing ----------
+function isHttpUrl(raw) {
+  try { return ['http:', 'https:'].includes(new URL(String(raw)).protocol); } catch { return false; }
+}
+
 async function probe(url) {
   const started = Date.now();
   try {
@@ -267,6 +284,10 @@ app.get('/api/services', async (_req, res, next) => {
       services = JSON.parse(await fs.readFile(abs, 'utf8'));
     } catch {
       services = JSON.parse(await fs.readFile(path.join(cfg.seedDir, 'services.json'), 'utf8'));
+    }
+    // services.json is editable by every user: only http(s) links are served or probed (no javascript:, file: etc.).
+    for (const g of services.groups ?? []) {
+      if (Array.isArray(g.items)) g.items = g.items.filter((item) => isHttpUrl(item?.url));
     }
     if (cfg.probeServices) {
       await Promise.all(
