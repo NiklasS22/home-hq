@@ -63,7 +63,7 @@ async function requireAuth(req, res, next) {
     };
     next();
   } catch (err) {
-    res.status(401).json({ error: 'invalid token', detail: err.code ?? err.message });
+    res.status(401).json({ error: 'invalid token', detail: err.code ?? 'ERR_INVALID_TOKEN' });
   }
 }
 
@@ -175,6 +175,15 @@ async function probe(url) {
 // ---------- app ----------
 const app = express();
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'same-origin',
+    'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+  });
+  next();
+});
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, startedAt }));
