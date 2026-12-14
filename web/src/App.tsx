@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { House, KeyRound, LogOut, Maximize, UserPlus } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Building2, ClipboardCheck, FileCode2, GitBranch, House, KeyRound, LayoutGrid, LogOut, Maximize, Square, UserPlus,
+} from 'lucide-react';
 import { api, config, keycloak } from './auth';
 import { usePoll } from './usePoll';
 import type { AgentsData, ReviewsData } from './types';
+import { CardSwitcher } from './components/Card';
 import { AgentsCard } from './components/AgentsCard';
 import { ReviewCard } from './components/ReviewCard';
 import { FileInspector } from './components/FileInspector';
@@ -22,14 +25,42 @@ const TABS = [
 type Tab = (typeof TABS)[number]['id'];
 const tabFromHash = (): Tab => TABS.find((t) => `#${t.id}` === location.hash)?.id ?? 'dashboard';
 
+/** Dashboard layout: the 2x2 grid, or one big card with a switcher in its header. */
+type Layout = 'grid' | 'single';
+const PANELS = [
+  { id: 'agents', label: 'Agent HQ', icon: Building2, render: () => <AgentsCard /> },
+  { id: 'review', label: 'Feature review', icon: ClipboardCheck, render: () => <ReviewCard /> },
+  { id: 'files', label: 'File inspector', icon: FileCode2, render: () => <FileInspector /> },
+  { id: 'git', label: 'Git flow', icon: GitBranch, render: () => <GitTracker /> },
+] as const;
+type Panel = (typeof PANELS)[number]['id'];
+const LAYOUT_KEY = 'hq.dashboard.layout';
+const PANEL_KEY = 'hq.dashboard.panel';
+
+/** useState that survives reloads; falls back when storage is blocked or holds an unknown value. */
+function useStored<T extends string>(key: string, allowed: readonly T[], fallback: T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const v = localStorage.getItem(key);
+      return allowed.includes(v as T) ? (v as T) : fallback;
+    } catch { return fallback; }
+  });
+  const set = (v: T) => {
+    setValue(v);
+    try { localStorage.setItem(key, v); } catch { /* storage blocked */ }
+  };
+  return [value, set] as const;
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [layout, setLayout] = useStored<Layout>(LAYOUT_KEY, ['grid', 'single'], 'grid');
   useEffect(() => { history.replaceState(null, '', tab === 'dashboard' ? '#' : `#${tab}`); }, [tab]);
 
   return (
     <div className="shell">
-      <TopBar tab={tab} setTab={setTab} />
-      {tab === 'dashboard' && <Dashboard />}
+      <TopBar tab={tab} setTab={setTab} layoutSwitch={tab === 'dashboard' && <LayoutSwitch layout={layout} setLayout={setLayout} />} />
+      {tab === 'dashboard' && <Dashboard layout={layout} />}
       {tab === 'monitoring' && <MonitoringTab />}
       {tab === 'devices' && <DevicesTab />}
       {tab === 'control' && <ControlTab />}
@@ -37,21 +68,55 @@ export default function App() {
   );
 }
 
-function Dashboard() {
+function Dashboard({ layout }: { layout: Layout }) {
+  const [panel, setPanel] = useStored<Panel>(PANEL_KEY, PANELS.map((p) => p.id), 'agents');
+  const current = PANELS.find((p) => p.id === panel) ?? PANELS[0];
+
   return (
     <main>
-      <div className="grid">
-        <AgentsCard />
-        <ReviewCard />
-        <FileInspector />
-        <GitTracker />
-      </div>
+      {layout === 'grid' ? (
+        <div className="grid">
+          {PANELS.map((p) => <div key={p.id} className="grid-cell">{p.render()}</div>)}
+        </div>
+      ) : (
+        <div className="dash-single">
+          <CardSwitcher.Provider value={<PanelSwitch panel={panel} setPanel={setPanel} />}>
+            {/* key: a fresh card per panel, so full screen and scroll state don't leak between panels */}
+            <div key={current.id} className="grid-cell">{current.render()}</div>
+          </CardSwitcher.Provider>
+        </div>
+      )}
       <ServicesSection />
     </main>
   );
 }
 
-function TopBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+function PanelSwitch({ panel, setPanel }: { panel: Panel; setPanel: (p: Panel) => void }) {
+  return (
+    <div className="seg seg-panels" role="tablist" aria-label="Dashboard panel">
+      {PANELS.map(({ id, label, icon: Icon }) => (
+        <button key={id} type="button" role="tab" className="seg-btn" aria-selected={panel === id} onClick={() => setPanel(id)} title={label}>
+          <Icon size={13} /><span className="seg-label">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function LayoutSwitch({ layout, setLayout }: { layout: Layout; setLayout: (l: Layout) => void }) {
+  return (
+    <div className="seg" role="group" aria-label="Dashboard layout">
+      <button type="button" className="seg-btn" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')} title="Grid: all four cards">
+        <LayoutGrid size={15} />
+      </button>
+      <button type="button" className="seg-btn" aria-pressed={layout === 'single'} onClick={() => setLayout('single')} title="Single: one big card with a switcher">
+        <Square size={15} />
+      </button>
+    </div>
+  );
+}
+
+function TopBar({ tab, setTab, layoutSwitch }: { tab: Tab; setTab: (t: Tab) => void; layoutSwitch?: ReactNode }) {
   const agents = usePoll<AgentsData>('/api/agents', 10_000);
   const reviews = usePoll<ReviewsData>('/api/reviews', 15_000);
   const active = agents.data?.agents.filter((a) => a.status === 'working').length ?? 0;
@@ -66,6 +131,7 @@ function TopBar({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <button key={t.id} className="tab" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </nav>
+      {layoutSwitch}
       <span className="spacer" />
       <div className="stats">
         <span className="stat stat-active"><b>{active}</b> Active</span>
