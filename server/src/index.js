@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { AgentTracker } from './agents.js';
+import { Zigbee2MQTT } from './zigbee.js';
 import { decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured } from './github.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,9 @@ const cfg = {
   hookToken: process.env.HOME_HQ_HOOK_TOKEN ?? '',
   // Serve the old mock data instead of live sources (for demos/screenshots).
   demoData: process.env.DEMO_DATA === 'true',
+  // Zigbee2MQTT frontend address (e.g. http://192.168.1.30:8080) and its optional frontend auth_token.
+  zigbee2mqttUrl: process.env.ZIGBEE2MQTT_URL ?? '',
+  zigbee2mqttToken: process.env.ZIGBEE2MQTT_TOKEN ?? '',
   // Checkout root, set by start.ps1. Enables the admin-only update/restart endpoint (Windows native setup only).
   homeRoot: process.env.HOME_HQ_ROOT ? path.resolve(process.env.HOME_HQ_ROOT) : null,
 };
@@ -315,6 +319,45 @@ app.put('/api/files/content', async (req, res, next) => {
     const after = await fs.stat(abs);
     console.log(`[files] ${req.user.username} saved ${rel}`);
     res.json({ path: rel, mtime: after.mtimeMs, size: after.size });
+  } catch (e) { next(e); }
+});
+
+// ---------- devices (Zigbee2MQTT) ----------
+const zigbee = new Zigbee2MQTT({ url: cfg.zigbee2mqttUrl, token: cfg.zigbee2mqttToken, dataDir: cfg.dataDir });
+await zigbee.start();
+const DEVICE_KINDS = new Set(['light', 'sensor', 'plug', 'thermostat', 'camera', 'lock', 'speaker', 'tv', 'hub', 'network']);
+
+app.get('/api/devices', (_req, res) => {
+  res.json({ zigbee: zigbee.status(), devices: zigbee.list(), pairing: zigbee.pairing(Date.now()) });
+});
+
+app.get('/api/devices/pairing', requireRole('admin'), (req, res) => {
+  res.json({ zigbee: zigbee.status(), ...zigbee.pairing(Number(req.query.since) || 0), devices: zigbee.list() });
+});
+
+app.post('/api/devices/pairing', requireRole('admin'), async (req, res, next) => {
+  try {
+    const seconds = req.body?.seconds === 0 ? 0 : Number(req.body?.seconds) || 120;
+    await zigbee.permitJoin(seconds);
+    console.log(`[zigbee] ${req.user.username} set permit_join ${seconds}s`);
+    res.json({ ok: true, seconds, now: Date.now() });
+  } catch (e) { next(httpError(409, e.message)); }
+});
+
+app.put('/api/devices/:ieee', requireRole('admin'), async (req, res, next) => {
+  try {
+    const dev = zigbee.devices.find((d) => d.ieee_address === req.params.ieee);
+    if (!dev) throw httpError(404, 'unknown device');
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const room = typeof req.body?.room === 'string' ? req.body.room.trim().slice(0, 60) : '';
+    const kind = DEVICE_KINDS.has(req.body?.kind) ? req.body.kind : undefined;
+    if (name && !/^[^#+]{1,80}$/.test(name)) throw httpError(400, 'Name must be 1-80 characters without # or +');
+    if (name && name !== dev.friendly_name) {
+      try { await zigbee.rename(dev.friendly_name, name); } catch (e) { throw httpError(409, e.message); }
+    }
+    await zigbee.setMeta(dev.ieee_address, { ...(room ? { room } : {}), ...(kind ? { kind } : {}) });
+    console.log(`[zigbee] ${req.user.username} registered ${dev.ieee_address} as "${name || dev.friendly_name}"`);
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 

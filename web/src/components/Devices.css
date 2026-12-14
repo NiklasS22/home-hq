@@ -49,3 +49,5 @@
 .sig i.on { background: var(--text-2); }
 .dev-group-title { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .dev-new { height: 18px; font-size: 10px; margin-left: 6px; vertical-align: 2px; }
+.dev-src { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border: 1px solid rgba(52, 211, 153, 0.3); border-radius: var(--radius-sm); background: rgba(52, 211, 153, 0.05); font-size: 13px; }
+.dev-src-bad { border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.05); }

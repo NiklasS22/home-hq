@@ -13,7 +13,8 @@ export type Device = {
   integration: 'Zigbee' | 'Wi-Fi' | 'Matter' | 'Z-Wave' | 'Ethernet' | 'Bluetooth';
   status: 'online' | 'offline' | 'warning';
   state: string;          // human readable current state
-  lastSeenMin: number;
+  lastSeenMin: number | null; // null = never seen
+  model?: { vendor: string; model: string; description: string } | null;
   battery?: number;       // percent
   signal?: number;        // 0..100
   ip?: string;
