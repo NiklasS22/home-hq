@@ -162,10 +162,17 @@ export function parseChangesComment(c) {
 }
 
 /** Pure mapping from GitHub objects to a Proposal (see web/src/types.ts). */
-export function toProposal(pr, { detail, runs, files, comments } = {}) {
+export function toProposal(pr, { detail, runs, files, comments, headAt } = {}) {
   const d = detail ?? pr;
-  const status = statusOf(d);
+  let status = statusOf(d);
   let decision = null;
+  // The agent pushed after changes were requested: the pull request is back up for review. The label is only
+  // removed by the next decision (GETs never write to GitHub), so derive the state from the commit time.
+  let revised = false;
+  if (status === 'changes_requested' && comments && headAt) {
+    const last = [...comments].reverse().map(parseChangesComment).find(Boolean);
+    if (last && +new Date(headAt) > +new Date(last.at)) { status = 'pending'; revised = true; }
+  }
   if (status === 'approved') decision = { by: d.merged_by?.login ?? '', at: d.merged_at ?? d.updated_at, comment: '' };
   else if (status === 'rejected') decision = { by: '', at: d.closed_at ?? d.updated_at, comment: '' };
   else if (status === 'changes_requested' && comments) {
@@ -194,6 +201,7 @@ export function toProposal(pr, { detail, runs, files, comments } = {}) {
     preview: previewOf(files),
     status,
     decision,
+    revised,
   };
 }
 
@@ -220,10 +228,17 @@ async function loadProposal(pr) {
     checkRuns(pr.head?.sha),
     gh(filesPath, { ttl: Infinity }).catch(() => []),
   ]);
-  const comments = statusOf(detail) === 'changes_requested'
-    ? await gh(`issues/${n}/comments?per_page=100`).catch(() => null)
-    : null;
-  return toProposal(pr, { detail, runs, files, comments });
+  let comments = null;
+  let headAt = null;
+  if (statusOf(detail) === 'changes_requested') {
+    const sha = detail.head?.sha;
+    [comments, headAt] = await Promise.all([
+      gh(`issues/${n}/comments?per_page=100`).catch(() => null),
+      // A commit never changes, so its date can be cached for good.
+      sha ? gh(`commits/${sha}`, { ttl: Infinity }).then((c) => c?.commit?.committer?.date ?? null).catch(() => null) : null,
+    ]);
+  }
+  return toProposal(pr, { detail, runs, files, comments, headAt });
 }
 
 export async function getReviews(_user) {
