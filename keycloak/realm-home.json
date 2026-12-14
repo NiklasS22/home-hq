@@ -1,0 +1,60 @@
+{
+  "realm": "home",
+  "displayName": "Home",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "rememberMe": true,
+  "resetPasswordAllowed": false,
+  "verifyEmail": false,
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "passwordPolicy": "length(10) and notUsername",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 28800,
+  "ssoSessionMaxLifespan": 604800,
+  "ssoSessionIdleTimeoutRememberMe": 2592000,
+  "ssoSessionMaxLifespanRememberMe": 2592000,
+  "roles": {
+    "realm": [
+      {
+        "name": "user",
+        "description": "Can use the dashboard"
+      },
+      {
+        "name": "admin",
+        "description": "Home admin (reserved for later features)"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "home-dashboard",
+      "name": "Home dashboard",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "${DASHBOARD_URL:http://localhost:8088}",
+      "baseUrl": "/",
+      "redirectUris": [
+        "${DASHBOARD_URL:http://localhost:8088}/*",
+        "http://localhost:8088/*",
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "+"
+      }
+    }
+  ]
+}

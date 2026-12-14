@@ -1,0 +1,57 @@
+export type Room = { id: string; name: string; theme: 'teal' | 'violet' | 'amber' | 'blue' };
+export type Agent = {
+  id: string; name: string; room: string; status: 'working' | 'idle' | 'blocked';
+  task: string; feature: string;
+  /** 0..1, or null when unknown (live Claude Code sessions don't report progress). */
+  progress: number | null;
+  updated: string;
+  /** Live data only: a top-level Claude Code session or one of its subagents. */
+  kind?: 'session' | 'subagent';
+  parent?: string;
+  /** Live data only: what it is doing right now, e.g. "Editing App.tsx". */
+  activity?: string;
+  ended?: boolean;
+};
+export type AgentsData = {
+  /** 'claude-code-hooks' = live, 'demo' = seed mock data. */
+  source?: 'claude-code-hooks' | 'demo';
+  lastEventAt?: number | null;
+  rooms: Room[]; agents: Agent[]; stats: { completed: number };
+};
+
+export type Proposal = {
+  id: string; title: string; summary: string; agent: string; branch: string; created: string;
+  diff: { files: number; additions: number; deletions: number };
+  checks: { name: string; ok: boolean | null }[];
+  highlights: string[]; preview: string;
+  status: 'pending' | 'approved' | 'changes_requested' | 'rejected';
+  decision: { by: string; at: string; comment: string } | null;
+  /** GitHub data only. */
+  number?: number; url?: string; draft?: boolean; mergeable?: boolean | null; base?: string;
+};
+export type ReviewsData = {
+  /** 'github' = live pull requests, 'demo' = seed mock data. */
+  source?: 'github' | 'demo';
+  repo?: string;
+  /** Present when GitHub is not configured or failed; the UI shows it as a hint. */
+  warning?: string;
+  /** Whether the signed-in user may approve/reject (realm role "admin"). */
+  canDecide?: boolean;
+  proposals: Proposal[];
+};
+
+export type Branch = {
+  name: string; lane: number; color: string; feature?: string; stage?: string;
+  /** GitHub data only. */
+  merged?: boolean; pr?: number; url?: string;
+};
+export type Commit = { id: string; branch: string; parents: string[]; msg: string; author: string; at: string; tag?: string; url?: string };
+export type GitData = {
+  source?: 'github' | 'demo'; warning?: string; url?: string;
+  repo: string; head: { branch: string; commit: string }; stages: string[]; branches: Branch[]; commits: Commit[];
+};
+
+export type Service = { name: string; url: string; description?: string; icon?: string; health?: { status: 'up' | 'down'; code?: number; ms: number } };
+export type ServicesData = { _note?: string; groups: { name: string; items: Service[] }[] };
+
+export type FileEntry = { path: string; size: number; mtime: number };

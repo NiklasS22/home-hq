@@ -1,0 +1,34 @@
+{
+  "_note": "MOCK DATA. Later this can be generated from the real repository (git log --all).",
+  "repo": "smart-home",
+  "head": { "branch": "main", "commit": "c14" },
+  "stages": ["Proposed", "Building", "In review", "Merged", "Deployed"],
+  "branches": [
+    { "name": "main", "lane": 0, "color": "#2dd4bf" },
+    { "name": "feature/login-theme", "lane": 1, "color": "#a78bfa", "feature": "Dark login theme", "stage": "Merged" },
+    { "name": "feature/scene-scheduler", "lane": 1, "color": "#f59e0b", "feature": "Scene scheduler", "stage": "In review" },
+    { "name": "feature/zigbee-discovery", "lane": 2, "color": "#60a5fa", "feature": "Zigbee device discovery", "stage": "In review" },
+    { "name": "feature/energy-panel", "lane": 3, "color": "#f472b6", "feature": "Energy usage panel", "stage": "Building" },
+    { "name": "feature/mqtt-bridge", "lane": 4, "color": "#34d399", "feature": "MQTT bridge", "stage": "Building" },
+    { "name": "feature/presence", "lane": 2, "color": "#fb7185", "feature": "Presence detection", "stage": "Proposed" }
+  ],
+  "commits": [
+    { "id": "c01", "branch": "main", "parents": [], "msg": "Initial dashboard shell", "author": "you", "at": "2026-12-12T09:00:00Z", "tag": "v0.1.0" },
+    { "id": "c02", "branch": "main", "parents": ["c01"], "msg": "Keycloak login", "author": "you", "at": "2026-12-12T11:30:00Z" },
+    { "id": "c03", "branch": "feature/login-theme", "parents": ["c02"], "msg": "Theme scaffold", "author": "Pixel", "at": "2026-12-13T08:10:00Z" },
+    { "id": "c04", "branch": "feature/zigbee-discovery", "parents": ["c02"], "msg": "Permit-join API", "author": "Volt", "at": "2026-12-13T09:00:00Z" },
+    { "id": "c05", "branch": "feature/login-theme", "parents": ["c03"], "msg": "Dark palette", "author": "Pixel", "at": "2026-12-13T12:40:00Z" },
+    { "id": "c06", "branch": "main", "parents": ["c02", "c05"], "msg": "Merge login-theme", "author": "you", "at": "2026-12-13T20:05:00Z", "tag": "v0.2.0" },
+    { "id": "c07", "branch": "feature/scene-scheduler", "parents": ["c06"], "msg": "Cron triggers", "author": "Pixel", "at": "2026-12-14T08:00:00Z" },
+    { "id": "c08", "branch": "feature/energy-panel", "parents": ["c06"], "msg": "Readings model", "author": "Atlas", "at": "2026-12-14T08:30:00Z" },
+    { "id": "c09", "branch": "feature/zigbee-discovery", "parents": ["c04"], "msg": "Device interview events", "author": "Volt", "at": "2026-12-14T09:15:00Z" },
+    { "id": "c10", "branch": "feature/scene-scheduler", "parents": ["c07"], "msg": "Sunrise/sunset triggers", "author": "Pixel", "at": "2026-12-14T11:00:00Z" },
+    { "id": "c11", "branch": "feature/mqtt-bridge", "parents": ["c06"], "msg": "Bridge skeleton", "author": "Bolt", "at": "2026-12-14T12:00:00Z" },
+    { "id": "c12", "branch": "feature/energy-panel", "parents": ["c08"], "msg": "Charts", "author": "Nova", "at": "2026-12-14T14:20:00Z" },
+    { "id": "c13", "branch": "feature/scene-scheduler", "parents": ["c10"], "msg": "Holiday mode", "author": "Pixel", "at": "2026-12-14T15:10:00Z" },
+    { "id": "c14", "branch": "main", "parents": ["c06"], "msg": "Services section", "author": "you", "at": "2026-12-14T15:30:00Z" },
+    { "id": "c15", "branch": "feature/zigbee-discovery", "parents": ["c09"], "msg": "Room assignment", "author": "Volt", "at": "2026-12-14T16:02:00Z" },
+    { "id": "c16", "branch": "feature/mqtt-bridge", "parents": ["c11"], "msg": "Reconnect backoff (wip)", "author": "Bolt", "at": "2026-12-14T16:50:00Z" },
+    { "id": "c17", "branch": "feature/energy-panel", "parents": ["c12"], "msg": "Standby hints (wip)", "author": "Atlas", "at": "2026-12-14T17:10:00Z" }
+  ]
+}

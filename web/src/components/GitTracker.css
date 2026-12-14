@@ -1,0 +1,142 @@
+/* GitTracker: feature pipeline + commit graph + recent activity. Prefix: gt- */
+.gt-meta { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.gt-root { position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; }
+
+/* ---------- pipeline ---------- */
+.gt-pipe {
+  flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px;
+  padding: 10px 12px 10px; border-bottom: 1px solid var(--border); height: 104px;
+}
+.gt-stage {
+  position: relative; min-width: 0; display: flex; flex-direction: column; gap: 5px;
+  background: var(--card-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px;
+}
+.gt-stage:not(:last-child)::after {
+  content: ''; position: absolute; right: -6px; top: 12px; width: 6px; height: 1px; background: var(--border-strong);
+}
+.gt-stage-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2);
+  white-space: nowrap;
+}
+.gt-stage-head > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.gt-count {
+  flex: none; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 8px; display: inline-grid; place-items: center;
+  background: var(--bg); color: var(--text); font-size: 10.5px; font-family: var(--mono);
+}
+.gt-stage-items { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; min-height: 0; }
+.gt-pill {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; height: 21px; padding: 0 7px;
+  border-radius: 11px; cursor: pointer; font-size: 11.5px; font-weight: 600; text-align: left;
+  background: color-mix(in srgb, var(--c) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 38%, transparent);
+  color: var(--text); transition: opacity 0.15s, background 0.15s;
+}
+.gt-pill:hover { background: color-mix(in srgb, var(--c) 24%, transparent); }
+.gt-pill:focus-visible { outline: 2px solid var(--c); outline-offset: 1px; }
+.gt-pill.is-on { background: color-mix(in srgb, var(--c) 30%, transparent); border-color: var(--c); box-shadow: 0 0 10px color-mix(in srgb, var(--c) 40%, transparent); }
+.gt-pill.is-dim { opacity: 0.4; }
+.gt-pill-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.gt-pill-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- graph ---------- */
+.gt-graph {
+  flex: none; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(8, 18, 28, 0.35), transparent);
+}
+.gt-graph svg { display: block; }
+.gt-guide { stroke: var(--border); stroke-width: 1; stroke-dasharray: 2 5; opacity: 0.6; }
+.gt-lane { stroke-width: 2.5; stroke-linecap: round; }
+.gt-link { fill: none; stroke-width: 2.5; stroke-linecap: round; transition: opacity 0.15s; }
+.gt-open { stroke-width: 2; stroke-dasharray: 3 4; opacity: 0.8; }
+.gt-open-txt { font: 600 10px var(--sans); opacity: 0.85; }
+.gt-label {
+  font: 600 10px var(--mono); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round;
+}
+.gt-graph .is-dim { opacity: 0.16; }
+.gt-graph g, .gt-graph path { transition: opacity 0.15s; }
+
+.gt-commit { cursor: pointer; outline: none; }
+.gt-hit { fill: transparent; }
+.gt-dot { stroke: var(--card); stroke-width: 2; transition: r 0.12s; }
+.gt-dot.gt-merge { fill: var(--card); stroke-width: 2.5; }
+.gt-commit:hover .gt-dot, .gt-commit:focus-visible .gt-dot { r: 7; }
+.gt-commit:focus-visible .gt-hit { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 2 2; }
+
+.gt-tag line { stroke: var(--text-2); stroke-width: 1; }
+.gt-tag rect { fill: var(--card-2); stroke: var(--border-strong); }
+.gt-tag text { font: 600 9.5px var(--mono); fill: var(--text); }
+
+.gt-head-pulse {
+  fill: none; stroke-width: 2; transform-box: fill-box; transform-origin: center;
+  animation: gt-pulse 1.8s ease-out infinite;
+}
+@keyframes gt-pulse {
+  0% { transform: scale(0.7); opacity: 0.9; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.gt-head-flag rect { fill: var(--accent); }
+.gt-head-flag path { fill: var(--accent); }
+.gt-head-flag text { font: 700 9.5px var(--sans); fill: var(--accent-ink); }
+@media (prefers-reduced-motion: reduce) { .gt-head-pulse { animation: none; opacity: 0.5; } }
+
+/* ---------- recent activity ---------- */
+.gt-activity { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 12px 6px; }
+.gt-section-title {
+  flex: none; display: flex; align-items: center; justify-content: space-between; height: 20px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+}
+.gt-clear {
+  background: none; border: 0; padding: 0; cursor: pointer; color: var(--link);
+  font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 600;
+}
+.gt-list { list-style: none; margin: 2px 0 0; padding: 0; overflow-y: auto; min-height: 0; }
+.gt-row {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 56px; align-items: center; gap: 8px;
+  height: 27px; font-size: 12.5px; border-bottom: 1px solid rgba(27, 48, 73, 0.6); transition: opacity 0.15s;
+}
+.gt-row:last-child { border-bottom: 0; }
+.gt-row.is-dim { opacity: 0.35; }
+.gt-row-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.gt-row-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.gt-row-head {
+  margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 9.5px; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent); vertical-align: 1px;
+}
+.gt-row-author { color: var(--text-2); font-size: 12px; }
+.gt-row-ago { color: var(--muted); font-size: 11.5px; text-align: right; font-family: var(--mono); }
+
+/* ---------- tooltip ---------- */
+.gt-tip {
+  position: absolute; z-index: 5; transform: translate(-50%, -100%); width: 230px; pointer-events: none;
+  background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  padding: 8px 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); font-size: 12px;
+}
+.gt-tip-msg { font-weight: 700; color: var(--text); margin-bottom: 4px; }
+.gt-tip-row { display: flex; align-items: center; gap: 6px; color: var(--text-2); flex-wrap: wrap; }
+.gt-tip-row + .gt-tip-row { margin-top: 2px; }
+
+/* ---------- live GitHub data ---------- */
+.gt-meta a { color: inherit; }
+.gt-banner { flex: none; padding: 6px 12px; font-size: 12px; color: var(--warn); background: rgba(245, 158, 11, 0.08); border-bottom: 1px solid var(--border); }
+.gt-empty {
+  height: 100%; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 16px; text-align: center;
+}
+.gt-empty p { margin: 0; max-width: 360px; font-size: 13px; color: var(--text-2); }
+.gt-warn-icon { color: var(--warn); }
+.gt-pill-row { display: flex; align-items: center; gap: 3px; min-width: 0; flex: none; }
+.gt-pill-row .gt-pill { flex: 1; }
+.gt-pill-link {
+  flex: none; display: inline-grid; place-items: center; height: 19px; min-width: 19px; padding: 0 4px; border-radius: 9px;
+  font: 600 10px var(--mono); color: var(--link); background: var(--bg); border: 1px solid var(--border);
+}
+.gt-pill-link:hover { border-color: var(--border-strong); text-decoration: none; }
+.gt-graph-empty { display: grid; place-items: center; height: 64px; font-size: 12.5px; }
+.gt-commit.has-link { cursor: pointer; }
+.gt-commit:not(.has-link) { cursor: default; }
+.gt-row-msg a { color: inherit; }
+.gt-row-msg a:hover { color: var(--link); }
+.gt-none { font-size: 12.5px; padding: 6px 0; }
+.gt-tip-hint { color: var(--muted); font-size: 11px; }

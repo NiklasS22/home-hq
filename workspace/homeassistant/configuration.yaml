@@ -1,0 +1,15 @@
+# Sample Home Assistant configuration (placeholder)
+default_config:
+
+homeassistant:
+  name: Home
+  unit_system: metric
+  time_zone: Europe/Berlin
+
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.16.0.0/12
+
+automation: !include automations.yaml
+scene: !include scenes.yaml

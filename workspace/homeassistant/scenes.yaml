@@ -1,0 +1,6 @@
+- id: living_room_evening
+  name: Living room evening
+  entities:
+    light.living_room:
+      state: "on"
+      brightness: 140

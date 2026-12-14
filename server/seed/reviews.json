@@ -1,0 +1,61 @@
+{
+  "_note": "MOCK DATA. Proposals the agents finished and want a human decision on.",
+  "proposals": [
+    {
+      "id": "p-scene-scheduler",
+      "title": "Scene scheduler",
+      "summary": "Run scenes on a schedule or at sunrise/sunset, with per-day overrides and a holiday mode.",
+      "agent": "Pixel",
+      "branch": "feature/scene-scheduler",
+      "created": "2026-12-14T15:10:00Z",
+      "diff": { "files": 9, "additions": 412, "deletions": 37 },
+      "checks": [ { "name": "unit", "ok": true }, { "name": "e2e", "ok": true }, { "name": "lint", "ok": true } ],
+      "highlights": ["Cron + solar triggers", "Holiday mode switch", "Conflict warning when two scenes overlap"],
+      "preview": "+ export function nextRun(scene: Scene, now: Date) {\n+   if (scene.trigger.kind === 'sun') {\n+     return solarEvent(scene.trigger.event, now, home.location)\n+       .plus({ minutes: scene.trigger.offset ?? 0 });\n+   }\n+   return cron.next(scene.trigger.expr, now);\n+ }",
+      "status": "pending",
+      "decision": null
+    },
+    {
+      "id": "p-zigbee-discovery",
+      "title": "Zigbee device discovery",
+      "summary": "Guided pairing: put the coordinator in join mode, detect new devices and name them by room.",
+      "agent": "Volt",
+      "branch": "feature/zigbee-discovery",
+      "created": "2026-12-14T16:02:00Z",
+      "diff": { "files": 6, "additions": 288, "deletions": 12 },
+      "checks": [ { "name": "unit", "ok": true }, { "name": "e2e", "ok": false }, { "name": "lint", "ok": true } ],
+      "highlights": ["Join window with countdown", "Auto-suggest names from model id", "Room assignment"],
+      "preview": "+ await z2m.publish('bridge/request/permit_join', { value: true, time: 120 });\n+ for await (const dev of z2m.events('bridge/event')) {\n+   if (dev.type === 'device_interview' && dev.data.status === 'successful') {\n+     yield suggestName(dev.data.definition);\n+   }\n+ }",
+      "status": "pending",
+      "decision": null
+    },
+    {
+      "id": "p-energy-panel",
+      "title": "Energy usage panel",
+      "summary": "Daily and monthly consumption per circuit, with cost estimate and standby-power hints.",
+      "agent": "Nova",
+      "branch": "feature/energy-panel",
+      "created": "2026-12-14T16:40:00Z",
+      "diff": { "files": 14, "additions": 655, "deletions": 80 },
+      "checks": [ { "name": "unit", "ok": true }, { "name": "e2e", "ok": null }, { "name": "lint", "ok": true } ],
+      "highlights": ["Per-circuit breakdown", "Tariff config", "Standby power detector (draft)"],
+      "preview": "+ const standby = readings\n+   .filter(r => r.hour >= 1 && r.hour <= 5)\n+   .reduce((min, r) => Math.min(min, r.watts), Infinity);\n+ if (standby > tariff.standbyWarnWatts) hints.push(standbyHint(standby));",
+      "status": "pending",
+      "decision": null
+    },
+    {
+      "id": "p-dark-login",
+      "title": "Dark login theme",
+      "summary": "Keycloak login page styled to match the dashboard.",
+      "agent": "Pixel",
+      "branch": "feature/login-theme",
+      "created": "2026-12-13T19:20:00Z",
+      "diff": { "files": 4, "additions": 120, "deletions": 3 },
+      "checks": [ { "name": "unit", "ok": true }, { "name": "lint", "ok": true } ],
+      "highlights": ["Matches dashboard palette", "Register link kept visible"],
+      "preview": "+ .login-pf body { background: #0b1622; }\n+ #kc-form-login .pf-c-button.pf-m-primary { background: #2dd4bf; color: #04121c; }",
+      "status": "approved",
+      "decision": { "by": "admin", "at": "2026-12-13T20:05:00Z", "comment": "Looks good" }
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "_note": "PLACEHOLDERS. Edit workspace/config/services.json (also from the file inspector) to point at your real services.",
+  "groups": [
+    {
+      "name": "Home automation",
+      "items": [
+        {
+          "name": "Home Assistant",
+          "url": "http://homeassistant.local:8123",
+          "description": "Automations, dashboards, devices",
+          "icon": "home"
+        },
+        {
+          "name": "Node-RED",
+          "url": "http://homeassistant.local:1880",
+          "description": "Flow-based automations",
+          "icon": "workflow"
+        },
+        {
+          "name": "Zigbee2MQTT",
+          "url": "http://homeassistant.local:8081",
+          "description": "Zigbee coordinator and devices",
+          "icon": "radio"
+        },
+        {
+          "name": "MQTT broker",
+          "url": "http://homeassistant.local:18083",
+          "description": "EMQX / Mosquitto web UI",
+          "icon": "messages"
+        }
+      ]
+    },
+    {
+      "name": "Media",
+      "items": [
+        {
+          "name": "Jellyfin",
+          "url": "http://media.local:8096",
+          "description": "Movies, shows, music",
+          "icon": "film"
+        },
+        {
+          "name": "Frigate",
+          "url": "http://nvr.local:5000",
+          "description": "Cameras and recordings",
+          "icon": "camera"
+        }
+      ]
+    },
+    {
+      "name": "Network",
+      "items": [
+        {
+          "name": "Router",
+          "url": "http://192.168.1.1",
+          "description": "Gateway admin",
+          "icon": "router"
+        },
+        {
+          "name": "Pi-hole",
+          "url": "http://pihole.local/admin",
+          "description": "DNS and ad blocking",
+          "icon": "shield"
+        }
+      ]
+    },
+    {
+      "name": "Infrastructure",
+      "items": [
+        {
+          "name": "Keycloak admin",
+          "url": "http://localhost:8080/admin/",
+          "description": "Users, roles, registration settings",
+          "icon": "key",
+          "probe": false
+        },
+        {
+          "name": "Portainer",
+          "url": "https://server.local:9443",
+          "description": "Docker containers",
+          "icon": "box"
+        },
+        {
+          "name": "Grafana",
+          "url": "http://server.local:3000",
+          "description": "Metrics and energy graphs",
+          "icon": "chart"
+        },
+        {
+          "name": "Proxmox",
+          "url": "https://server.local:8006",
+          "description": "VMs and LXC",
+          "icon": "server"
+        }
+      ]
+    }
+  ]
+}

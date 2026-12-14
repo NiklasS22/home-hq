@@ -1,0 +1,103 @@
+# Home HQ
+
+A self-hosted dashboard for the smart home setup: a login-protected dashboard with
+
+- **Agent HQ** (top left): pixel-art office rooms showing your live Claude Code sessions and subagents (via Claude Code hooks).
+- **Feature review** (top right): open pull requests of your GitHub repo, with approve (squash merge) / request changes / reject (close).
+- **File inspector** (bottom left): browse and edit files in a workspace folder, with a full-screen mode (Ctrl/Cmd+S saves).
+- **Git flow** (bottom right): branches and commits of the GitHub repo, feature pipeline (Proposed → Building → In review → Merged → Deployed), commit graph and "you are here" marker.
+- **Local services** (scroll down): links to home services with a reachability dot, driven by `workspace/config/services.json`.
+- **Control** tab: placeholder ("To be developed").
+
+Set `DEMO_DATA=true` in `.env` to show the old mock data (seed files in `server/seed/`) instead of live data. The service links are placeholders.
+
+## Stack
+
+| Service | What | Port |
+| --- | --- | --- |
+| `web` | React + Vite SPA served by nginx, proxies `/api` | 8088 |
+| `api` | Node/Express. Checks Keycloak tokens, serves data, reads/writes the workspace folder | internal |
+| `keycloak` | Login, registration, user management (realm `home`) | 8080 |
+| `keycloak-db` | Postgres for Keycloak | internal |
+
+## Run it on Windows without Docker
+
+No VM needed. Requires Node.js 20+ and PowerShell; the script downloads a portable Java 21 and Keycloak into `.local\` on first run.
+
+```powershell
+cd home-hq
+powershell -ExecutionPolicy Bypass -File .\start.ps1     # add -Rebuild after changing web code
+powershell -ExecutionPolicy Bypass -File .\stop.ps1
+```
+
+Then open http://localhost:8088 and click **Register**. Keycloak runs in dev mode with a file database under `.local\` (fine for one home PC; Keycloak's heap is capped at 512 MB). The Keycloak admin login is in `.env`.
+
+On first run `start.ps1` also generates `HOME_HQ_HOOK_TOKEN` in `.env` and sets it as a user environment variable (for the Claude Code hooks). It passes `HOME_HQ_HOOK_TOKEN`, `GITHUB_TOKEN`, `GITHUB_REPO` and `DEMO_DATA` from `.env` to the API.
+
+### Phase 2 setup (once)
+
+All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
+
+1. **Admin user** – `create-admin.ps1` creates a user in realm `home` with the `admin` role (needed to approve/merge PRs) and the realm-management roles `manage-users`/`view-users`, so the **Manage users** link in the user menu opens the home realm's admin console. To promote the account you already registered: `create-admin.ps1 -Username <name> -PromoteOnly`. Sign out and in again afterwards.
+2. **GitHub** – `setup-github.ps1` asks for the repo (default `NiklasS22/home-hq`) and a token (hidden input), saves `GITHUB_REPO`/`GITHUB_TOKEN` in `.env` and checks read access. It prints a link to create a fine-grained token with the right permissions prefilled (contents, pull requests, issues: write; checks, metadata: read). Select **only the home-hq repository** and an expiry date.
+3. **Claude Code hooks** – `install-claude-hooks.ps1` merges http hooks into `%USERPROFILE%\.claude\settings.json` that post session events to `http://localhost:8088/api/agent-events` with `HOME_HQ_HOOK_TOKEN` (so run `start.ps1` once first). Restart Claude Code afterwards.
+
+### PR workflow
+
+Agents (Claude Code) work on a branch `claude/<feature>`, push it and open a PR with a summary paragraph and `- ` bullet highlights; the rules are in [CLAUDE.md](CLAUDE.md). The PR appears in **Feature review**. Admins approve (squash merge into `main`), request changes (a review comment for the agent) or reject (close the PR). Other users can look but not decide.
+
+### Secrets
+
+`.env` holds every secret (Keycloak and DB passwords, `HOME_HQ_HOOK_TOKEN`, `GITHUB_TOKEN`) and is gitignored, as are `.local\` and `server/data/`. The scripts read secrets hidden and write them straight to `.env`; they never print them. Never commit real values; `.env.example` only documents the settings. If a token leaks, revoke it on GitHub (or delete the `HOME_HQ_HOOK_TOKEN` line and rerun `start.ps1` to get a new one).
+
+## Run it with Docker
+
+Requires Docker with Compose.
+
+```bash
+cp .env.example .env        # then change the two passwords in .env, and set HOME_HQ_HOOK_TOKEN,
+                            # GITHUB_REPO, GITHUB_TOKEN (and optionally DEMO_DATA) for live data
+docker compose up -d --build
+```
+
+First start takes about a minute (Keycloak imports the `home` realm). Then:
+
+1. Open http://localhost:8088. You are sent to the Keycloak login page.
+2. Click **Register** to create your account. You land on the dashboard.
+3. Keycloak admin console: http://localhost:8080/admin (user/password from `.env`). Users are under realm **home**.
+
+### Users and registration
+
+- Self-registration is on, so more people can make accounts later. For a home server you may want to turn it off once everyone is set up: Keycloak admin → realm `home` → Realm settings → Login → "User registration".
+- Password policy: at least 10 characters, not equal to the username. Brute-force protection is on.
+- Password reset by email is off (no mail server). Reset passwords in the admin console.
+- New users get the realm's default role. The `admin` role may approve/reject PRs and sees **Manage users**; grant it with `scripts\create-admin.ps1` (or in the admin console).
+
+### Workspace folder
+
+The file inspector shows `WORKSPACE_PATH` from `.env` (default `./workspace`). Point it at your real config folder (for example your Home Assistant config) to edit it from the dashboard. Every logged-in user can edit these files, so only mount what you're comfortable with. The API refuses paths outside the folder, binary files and files over 1 MB, and refuses to overwrite a file that changed on disk since you opened it.
+
+### Accessing from other devices
+
+Set both URLs in `.env` to the server's LAN address, e.g.
+
+```
+DASHBOARD_URL=http://homeserver.local:8088
+KEYCLOAK_PUBLIC_URL=http://homeserver.local:8080
+```
+
+then `docker compose up -d`. Note: the login library needs a secure context (HTTPS) on any address other than `localhost`, so for other devices put HTTPS in front (a reverse proxy like Caddy, or Tailscale's HTTPS certificates, planned for later). `DASHBOARD_URL` is only read when the realm is first imported; after that add new redirect URIs in Keycloak admin → Clients → `home-dashboard`.
+
+## Develop
+
+```bash
+docker compose up -d keycloak-db keycloak          # auth only
+cd server && npm install && npm run dev            # API on :3001 (uses ../workspace)
+cd web && npm install && npm run dev               # UI on :5173, proxies /api
+```
+
+## Data sources
+
+- `GET /api/agents`: live Claude Code sessions from `POST /api/agent-events` (hooks, Bearer `HOME_HQ_HOOK_TOKEN`).
+- `GET /api/reviews`, `POST /api/reviews/:id/decision`, `GET /api/git`: GitHub (`GITHUB_REPO`, `GITHUB_TOKEN`).
+- With `DEMO_DATA=true` all three serve the seed data from `server/seed/` instead.

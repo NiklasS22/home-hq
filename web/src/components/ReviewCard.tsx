@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
+import {
+  AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardCheck, Copy, ExternalLink, GitBranch, GitMerge, Pause, Play,
+  RotateCcw, X,
+} from 'lucide-react';
+import { Card, Loading } from './Card';
+import { ago, usePoll } from '../usePoll';
+import { api } from '../auth';
+import type { Proposal, ReviewsData } from '../types';
+import './ReviewCard.css';
+
+type Filter = 'pending' | 'all';
+type Decision = Proposal['status'];
+/** The server also sends the PR's base branch for GitHub data. */
+type LiveProposal = Proposal & { base?: string };
+
+const NO_RIGHTS = 'Only admins can decide';
+
+const POLL_MS = 15_000;
+const AUTO_MS = 8_000;
+
+const STATUS: Record<Decision, { label: string; chip: string }> = {
+  pending: { label: 'Pending', chip: 'chip-warn' },
+  approved: { label: 'Approved', chip: 'chip-ok' },
+  changes_requested: { label: 'Changes requested', chip: 'chip-info' },
+  rejected: { label: 'Rejected', chip: 'chip-bad' },
+};
+
+export function ReviewCard() {
+  const { data, setData, error } = usePoll<ReviewsData>('/api/reviews', POLL_MS);
+  const [filter, setFilter] = useState<Filter>('pending');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [auto, setAuto] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Proposals decided in this session stay visible in the "Pending" view so the
+  // result (and Undo) can be seen instead of the slide vanishing.
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
+  const [composing, setComposing] = useState(false);
+
+  const proposals = useMemo(() => data?.proposals ?? [], [data]);
+  const live = data?.source === 'github';
+  const canDecide = data?.canDecide !== false;
+  const pendingCount = proposals.filter((p) => p.status === 'pending').length;
+  const list = useMemo(
+    () => (filter === 'all' ? proposals : proposals.filter((p) => p.status === 'pending' || touched.has(p.id))),
+    [filter, proposals, touched],
+  );
+
+  const found = list.findIndex((p) => p.id === selectedId);
+  const index = found >= 0 ? found : 0;
+  const current = list[index] ?? null;
+
+  const go = useCallback(
+    (delta: number) => {
+      if (list.length === 0) return;
+      const next = (index + delta + list.length) % list.length;
+      setSelectedId(list[next].id);
+    },
+    [index, list],
+  );
+
+  // Auto-advance; paused while writing a comment or sending a decision.
+  useEffect(() => {
+    if (!auto || composing || busy || list.length < 2) return;
+    const t = setInterval(() => go(1), AUTO_MS);
+    return () => clearInterval(t);
+  }, [auto, composing, busy, list.length, go]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const tag = (e.target as HTMLElement).tagName;
+    if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
+  };
+
+  const decide = async (p: Proposal, decision: Decision, comment?: string) => {
+    setBusy(true);
+    try {
+      const updated = await api<Proposal>(`/api/reviews/${encodeURIComponent(p.id)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify(comment ? { decision, comment } : { decision }),
+      });
+      setData((d) => d && { ...d, proposals: d.proposals.map((x) => (x.id === updated.id ? updated : x)) });
+      setTouched((s) => new Set(s).add(updated.id));
+      setSelectedId(updated.id);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const header = {
+    icon: <ClipboardCheck size={20} />,
+    title: 'Feature review',
+    meta: data ? `${live && data.repo ? `${data.repo} · ` : ''}${pendingCount} pending` : undefined,
+    mock: data?.source === 'demo',
+    actions: (
+      <div className="rv-filter" role="group" aria-label="Filter proposals">
+        {(['pending', 'all'] as const).map((f) => (
+          <button
+            key={f}
+            type="button"
+            className={`rv-filter-btn ${filter === f ? 'is-on' : ''}`}
+            aria-pressed={filter === f}
+            onClick={() => setFilter(f)}
+          >
+            {f === 'pending' ? 'Pending' : 'All'}
+          </button>
+        ))}
+      </div>
+    ),
+  };
+
+  if (!data) {
+    return <Card {...header} flush><Loading error={error} /></Card>;
+  }
+
+  return (
+    <Card {...header} flush>
+      <div className="rv" tabIndex={0} onKeyDown={onKeyDown} aria-label="Feature review carousel, use left and right arrow keys">
+        {error && <div className="rv-banner">Refresh failed: {error}</div>}
+        {data.warning && proposals.length > 0 && <div className="rv-banner">{data.warning}</div>}
+        {current ? (
+          <div className="rv-stage">
+            <button
+              type="button"
+              className="rv-nav"
+              onClick={() => go(-1)}
+              disabled={list.length < 2}
+              title="Previous proposal"
+              aria-label="Previous proposal"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <Slide
+              key={current.id}
+              p={current}
+              position={`${index + 1} / ${list.length}`}
+              busy={busy}
+              live={live}
+              canDecide={canDecide}
+              onDecide={decide}
+              onComposing={setComposing}
+            />
+            <button
+              type="button"
+              className="rv-nav"
+              onClick={() => go(1)}
+              disabled={list.length < 2}
+              title="Next proposal"
+              aria-label="Next proposal"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        ) : data.warning && proposals.length === 0 ? (
+          <div className="rv-empty">
+            <AlertTriangle size={28} className="rv-warn-icon" />
+            <p className="rv-hint">{data.warning}</p>
+          </div>
+        ) : (
+          <div className="rv-empty">
+            <ClipboardCheck size={28} />
+            <p>{live ? 'No pull requests waiting for review.' : 'Nothing to review. Agents are still working.'}</p>
+            {filter === 'pending' && proposals.length > 0 && (
+              <button type="button" className="btn btn-ghost" onClick={() => setFilter('all')}>Show all proposals</button>
+            )}
+          </div>
+        )}
+
+        <div className="rv-strip">
+          <div className="rv-thumbs" role="tablist" aria-label="Proposals">
+            {list.map((p, i) => (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={i === index}
+                className={`rv-thumb rv-st-${p.status} ${i === index ? 'is-active' : ''}`}
+                onClick={() => setSelectedId(p.id)}
+                title={`${p.title} (${STATUS[p.status].label})`}
+              >
+                <span className="rv-thumb-bar" />
+                <span className="rv-thumb-title">{p.title}</span>
+                <span className="rv-thumb-sub">{p.number !== undefined ? `#${p.number} · ` : ''}{p.agent}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className={`btn rv-auto ${auto ? 'btn-accent' : ''}`}
+            aria-pressed={auto}
+            onClick={() => setAuto((a) => !a)}
+            disabled={list.length < 2}
+            title={auto ? 'Stop auto-advance' : 'Auto-advance every 8 seconds'}
+          >
+            {auto ? <Pause size={14} /> : <Play size={14} />} Auto
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Slide(props: {
+  p: LiveProposal;
+  position: string;
+  busy: boolean;
+  live: boolean;
+  canDecide: boolean;
+  onDecide: (p: Proposal, decision: Decision, comment?: string) => Promise<void>;
+  onComposing: (on: boolean) => void;
+}) {
+  const { p, position, busy, live, canDecide, onDecide, onComposing } = props;
+  const [compose, setCompose] = useState<null | 'changes_requested' | 'rejected'>(null);
+  const [confirmMerge, setConfirmMerge] = useState(false);
+  const [comment, setComment] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useEffect(() => {
+    onComposing(compose !== null || confirmMerge);
+    return () => onComposing(false);
+  }, [compose, confirmMerge, onComposing]);
+
+  const run = async (decision: Decision, text?: string) => {
+    setErr(null);
+    try {
+      await onDecide(p, decision, text?.trim() || undefined);
+      setCompose(null);
+      setConfirmMerge(false);
+      setComment('');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not save decision');
+    }
+  };
+
+  const copyBranch = async () => {
+    try {
+      await navigator.clipboard.writeText(p.branch);
+      setCopied(true);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setErr('Clipboard not available');
+    }
+  };
+
+  const st = STATUS[p.status];
+  const locked = busy || !canDecide;
+  const lockTitle = canDecide ? undefined : NO_RIGHTS;
+  // A merged pull request cannot be undone; a closed one can be reopened.
+  const canUndo = !(live && p.status === 'approved');
+  const undoLabel = live && p.status === 'rejected' ? 'Reopen' : 'Undo';
+  const approve = () => (live ? setConfirmMerge(true) : run('approved'));
+
+  return (
+    <article className="rv-slide" aria-roledescription="slide" aria-label={`${p.title}, ${position}`}>
+      <div className="rv-title-row">
+        {p.number !== undefined && <span className="rv-num mono">#{p.number}</span>}
+        <h3 className="rv-title" title={p.title}>{p.title}</h3>
+        {p.draft && <span className="chip" title="Draft pull request: still being built">Draft</span>}
+        <span className={`chip ${st.chip}`}>{st.label}</span>
+        <span className="rv-pos muted">{position}</span>
+      </div>
+
+      <div className="rv-meta">
+        <span className="rv-agent">{p.agent}</span>
+        <span className="rv-branch mono">
+          <GitBranch size={12} />
+          {p.branch}
+          <button
+            type="button"
+            className="rv-copy"
+            onClick={copyBranch}
+            title={copied ? 'Copied' : 'Copy branch name'}
+            aria-label="Copy branch name"
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+        </span>
+        <span className="muted" title={new Date(p.created).toLocaleString()}>{ago(p.created)}</span>
+        {p.url && (
+          <a className="rv-gh" href={p.url} target="_blank" rel="noreferrer noopener">
+            <ExternalLink size={12} /> Open on GitHub
+          </a>
+        )}
+      </div>
+
+      <div className="rv-stats mono">
+        <span className="rv-add">+{p.diff.additions}</span>
+        <span className="rv-del">-{p.diff.deletions}</span>
+        <span className="muted">{p.diff.files} files</span>
+        <span className="rv-checks">
+          {p.checks.map((c) => (
+            <span
+              key={c.name}
+              className={`chip ${c.ok === true ? 'chip-ok' : c.ok === false ? 'chip-bad' : ''}`}
+              title={c.ok === null ? `${c.name}: running` : `${c.name}: ${c.ok ? 'passed' : 'failed'}`}
+            >
+              {c.ok === true ? <Check size={11} /> : c.ok === false ? <X size={11} /> : <span className="rv-spin" />}
+              {c.name}{c.ok === null && ' running'}
+            </span>
+          ))}
+        </span>
+      </div>
+
+      {p.summary && <p className="rv-summary">{p.summary}</p>}
+
+      {p.highlights.length > 0 && (
+        <ul className="rv-highlights">
+          {p.highlights.map((h) => <li key={h}>{h}</li>)}
+        </ul>
+      )}
+
+      {p.preview && (
+        <pre className="rv-code" aria-label="Code preview">
+          {p.preview.split('\n').map((line, i) => (
+            <span
+              key={i}
+              className={line.startsWith('+') ? 'rv-ln-add' : line.startsWith('-') ? 'rv-ln-del' : undefined}
+            >
+              {line}{'\n'}
+            </span>
+          ))}
+        </pre>
+      )}
+
+      {p.status === 'pending' ? (
+        compose ? (
+          <div className="rv-compose">
+            <label className="rv-compose-label" htmlFor={`rv-c-${p.id}`}>
+              {compose === 'rejected' ? 'Reject' : 'Request changes'}: comment (optional)
+            </label>
+            <textarea
+              id={`rv-c-${p.id}`}
+              className="rv-textarea"
+              rows={2}
+              value={comment}
+              autoFocus
+              placeholder={compose === 'rejected' ? 'Why is this rejected?' : 'What should change?'}
+              onChange={(e) => setComment(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setCompose(null);
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) run(compose, comment);
+              }}
+            />
+            <div className="rv-actions">
+              <button
+                type="button"
+                className={`btn ${compose === 'rejected' ? 'btn-danger' : 'btn-solid'}`}
+                disabled={locked}
+                onClick={() => run(compose, comment)}
+              >
+                {compose === 'rejected' ? 'Confirm reject' : 'Send request'}
+              </button>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setCompose(null)}>Cancel</button>
+            </div>
+          </div>
+        ) : (
+          confirmMerge ? (
+            <div className="rv-confirm" role="group" aria-label="Confirm merge">
+              <span>
+                <GitMerge size={14} /> Squash-merge <b>#{p.number}</b> into <span className="mono">{p.base ?? 'main'}</span>?
+              </span>
+              {p.mergeable === false && <span className="rv-conflict"><AlertTriangle size={12} /> Has conflicts</span>}
+              <div className="rv-actions">
+                <button type="button" className="btn btn-solid" disabled={locked} autoFocus onClick={() => run('approved')}>
+                  {busy ? 'Merging…' : 'Merge'}
+                </button>
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmMerge(false)}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <div className="rv-actions" title={lockTitle}>
+              <button type="button" className="btn btn-solid" disabled={locked} onClick={approve} title={lockTitle}>
+                <Check size={14} /> Approve
+              </button>
+              <button type="button" className="btn" disabled={locked} onClick={() => setCompose('changes_requested')} title={lockTitle}>
+                Request changes
+              </button>
+              <button type="button" className="btn btn-danger" disabled={locked} onClick={() => setCompose('rejected')} title={lockTitle}>
+                <X size={14} /> Reject
+              </button>
+              {p.mergeable === false && (
+                <span className="rv-conflict" title="GitHub cannot merge this pull request automatically">
+                  <AlertTriangle size={12} /> Has conflicts
+                </span>
+              )}
+              {!canDecide && <span className="rv-hint">{NO_RIGHTS}</span>}
+            </div>
+          )
+        )
+      ) : (
+        <div className={`rv-decision rv-st-${p.status}`}>
+          <div>
+            <b>{st.label}</b>
+            {p.decision && (
+              <span className="muted">
+                {' '}by {p.decision.by} · <span title={new Date(p.decision.at).toLocaleString()}>{ago(p.decision.at)}</span>
+              </span>
+            )}
+            {p.decision?.comment && <p className="rv-decision-comment">"{p.decision.comment}"</p>}
+          </div>
+          {canUndo && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={locked}
+              onClick={() => run('pending')}
+              title={lockTitle ?? (undoLabel === 'Reopen' ? 'Reopen the pull request' : 'Move back to pending')}
+            >
+              <RotateCcw size={14} /> {undoLabel}
+            </button>
+          )}
+        </div>
+      )}
+
+      {err && <div className="rv-error" role="alert">{err}</div>}
+    </article>
+  );
+}

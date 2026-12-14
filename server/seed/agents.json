@@ -1,0 +1,20 @@
+{
+  "_note": "MOCK DATA. Replace with a real feed from your agent orchestrator later.",
+  "rooms": [
+    { "id": "backend", "name": "Backend", "theme": "teal" },
+    { "id": "frontend", "name": "Frontend", "theme": "violet" },
+    { "id": "devices", "name": "Devices", "theme": "amber" },
+    { "id": "qa", "name": "QA", "theme": "blue" }
+  ],
+  "agents": [
+    { "id": "a1", "name": "Atlas", "room": "backend", "status": "working", "task": "Energy API endpoints", "feature": "energy-panel", "progress": 0.62, "updated": "2m" },
+    { "id": "a2", "name": "Bolt", "room": "backend", "status": "working", "task": "MQTT bridge reconnect logic", "feature": "mqtt-bridge", "progress": 0.35, "updated": "40s" },
+    { "id": "a3", "name": "Nova", "room": "frontend", "status": "working", "task": "Energy panel charts", "feature": "energy-panel", "progress": 0.48, "updated": "1m" },
+    { "id": "a4", "name": "Pixel", "room": "frontend", "status": "idle", "task": "Waiting for review", "feature": "scene-scheduler", "progress": 1, "updated": "12m" },
+    { "id": "a5", "name": "Volt", "room": "devices", "status": "working", "task": "Zigbee pairing flow", "feature": "zigbee-discovery", "progress": 0.71, "updated": "15s" },
+    { "id": "a6", "name": "Echo", "room": "devices", "status": "blocked", "task": "Needs HA token for presence sensors", "feature": "presence", "progress": 0.2, "updated": "6m" },
+    { "id": "a7", "name": "Sentry", "room": "qa", "status": "working", "task": "E2E: scene scheduler", "feature": "scene-scheduler", "progress": 0.55, "updated": "30s" },
+    { "id": "a8", "name": "Probe", "room": "qa", "status": "working", "task": "Load test MQTT bridge", "feature": "mqtt-bridge", "progress": 0.12, "updated": "3m" }
+  ],
+  "stats": { "completed": 39 }
+}
