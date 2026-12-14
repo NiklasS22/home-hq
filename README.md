@@ -34,6 +34,16 @@ Then open http://localhost:8088 and click **Register**. Keycloak runs in dev mod
 
 On first run `start.ps1` also generates `HOME_HQ_HOOK_TOKEN` in `.env` and sets it as a user environment variable (for the Claude Code hooks). It passes `HOME_HQ_HOOK_TOKEN`, `GITHUB_TOKEN`, `GITHUB_REPO` and `DEMO_DATA` from `.env` to the API.
 
+### Launcher (click instead of typing)
+
+A small window with a button for each command: open dashboard, start, stop, restart, pull and restart (`scripts\update.ps1`), create or promote an admin, connect GitHub, install the Claude Code hooks, and open the logs or repo folder. It shows whether the dashboard (:8088) and Keycloak (:8080) are up. Every command opens its own PowerShell console, so you see the output and type usernames, passwords and tokens there. Plain PowerShell + WinForms, nothing to install, a few MB of RAM while open.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1   # once: "Home HQ" shortcut on the desktop and in the Start menu
+```
+
+Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File .\scripts\launcher.ps1`. Remove the shortcuts with `install-launcher.ps1 -Uninstall`.
+
 ### Phase 2 setup (once)
 
 All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
