@@ -35,7 +35,7 @@ services:
     volumes:
       - ./keycloak/realm-home.json:/opt/keycloak/data/import/realm-home.json:ro
     ports:
-      - "8080:8080"
+      - "${BIND_ADDRESS:-127.0.0.1}:8080:8080"
     depends_on:
       keycloak-db:
         condition: service_healthy
@@ -70,7 +70,7 @@ services:
     build: ./web
     restart: unless-stopped
     ports:
-      - "8088:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:8088:80"
     depends_on:
       - api
 
