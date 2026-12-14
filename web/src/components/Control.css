@@ -1,4 +1,4 @@
-/* Control tab (layout mock-up, to be integrated). Uses tokens from index.css. */
+/* Control tab (layout mock-up). Uses tokens from index.css. */
 .ctl { display: flex; flex-direction: column; gap: 16px; }
 
 .ctl-summary { display: flex; gap: 8px; flex-wrap: wrap; }

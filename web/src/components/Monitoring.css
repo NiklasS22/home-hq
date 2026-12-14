@@ -1,4 +1,4 @@
-/* Monitoring tab (mock data, to be integrated). Uses tokens from index.css. */
+/* Monitoring tab (mock data). Uses tokens from index.css. */
 .mon, .dev { display: flex; flex-direction: column; gap: 16px; }
 
 .tbi {

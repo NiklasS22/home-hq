@@ -166,8 +166,8 @@ export function toProposal(pr, { detail, runs, files, comments, headAt } = {}) {
   const d = detail ?? pr;
   let status = statusOf(d);
   let decision = null;
-  // The agent pushed after changes were requested: the pull request is back up for review. The label is only
-  // removed by the next decision (GETs never write to GitHub), so derive the state from the commit time.
+  // Commits newer than the last changes-requested comment put the PR back up for review. GETs never write to
+  // GitHub, so the label stays until the next decision; the state is derived from the commit time instead.
   let revised = false;
   if (status === 'changes_requested' && comments && headAt) {
     const last = [...comments].reverse().map(parseChangesComment).find(Boolean);
@@ -234,7 +234,7 @@ async function loadProposal(pr) {
     const sha = detail.head?.sha;
     [comments, headAt] = await Promise.all([
       gh(`issues/${n}/comments?per_page=100`).catch(() => null),
-      // A commit never changes, so its date can be cached for good.
+      // Commits are immutable.
       sha ? gh(`commits/${sha}`, { ttl: Infinity }).then((c) => c?.commit?.committer?.date ?? null).catch(() => null) : null,
     ]);
   }

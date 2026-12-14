@@ -1,4 +1,4 @@
-/* Register device wizard (mock pairing). Uses tokens from index.css. */
+/* Register device wizard. Uses tokens from index.css. */
 .rd-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(2, 8, 14, 0.7); backdrop-filter: blur(3px); }
 .rd-dialog {
   width: min(600px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column;

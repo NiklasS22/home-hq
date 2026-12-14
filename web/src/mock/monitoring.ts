@@ -1,5 +1,5 @@
 /**
- * MOCK DATA, to be integrated.
+ * MOCK DATA.
  * Placeholder content for the Monitoring tab until real sources are wired up
  * (service health checks, log shipping, router syslog, Keycloak events).
  * Times are offsets in minutes before "now" so the page always looks current.

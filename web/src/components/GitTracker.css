@@ -3,7 +3,6 @@
 
 .gt-root { position: relative; height: 100%; display: flex; flex-direction: column; min-height: 0; }
 
-/* ---------- pipeline ---------- */
 /* ---------- tabs ---------- */
 .gt-tabs { display: flex; background: var(--bg-2, var(--bg)); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
 .gt-tab {
