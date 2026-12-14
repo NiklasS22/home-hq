@@ -348,7 +348,7 @@ export function AgentsCard() {
   const tipParent = tipAgent?.parent ? byId.get(tipAgent.parent) : undefined;
 
   return (
-    <Card icon={<Building2 size={18} />} title={title} meta={meta} actions={actions} mock={demo} flush>
+    <Card icon={<Building2 size={18} />} title={title} meta={meta} actions={actions} mock={demo} flush expandable>
       {!data ? (
         <Loading error={error} />
       ) : empty ? (

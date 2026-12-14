@@ -112,11 +112,11 @@ export function ReviewCard() {
   };
 
   if (!data) {
-    return <Card {...header} flush><Loading error={error} /></Card>;
+    return <Card {...header} flush expandable><Loading error={error} /></Card>;
   }
 
   return (
-    <Card {...header} flush>
+    <Card {...header} flush expandable>
       <div className="rv" tabIndex={0} onKeyDown={onKeyDown} aria-label="Feature review carousel, use left and right arrow keys">
         {error && <div className="rv-banner">Refresh failed: {error}</div>}
         {data.warning && proposals.length > 0 && <div className="rv-banner">{data.warning}</div>}

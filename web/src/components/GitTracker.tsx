@@ -104,7 +104,7 @@ export function GitTracker() {
 
   if (!data || !layout) {
     return (
-      <Card icon={<GitBranch size={18} />} title="Git flow">
+      <Card icon={<GitBranch size={18} />} title="Git flow" expandable>
         <Loading error={error} />
       </Card>
     );
@@ -132,7 +132,7 @@ export function GitTracker() {
 
   if (data.warning && data.commits.length === 0) {
     return (
-      <Card icon={<GitBranch size={18} />} title="Git flow" mock={data.source === 'demo'}>
+      <Card icon={<GitBranch size={18} />} title="Git flow" mock={data.source === 'demo'} expandable>
         <div className="gt-empty">
           <AlertTriangle size={26} className="gt-warn-icon" />
           <p>{data.warning}</p>
@@ -145,6 +145,7 @@ export function GitTracker() {
     <Card
       icon={<GitBranch size={18} />}
       title="Git flow"
+      expandable
       meta={data.repo ? (
         <span className="mono gt-meta">
           {data.url ? <a href={data.url} target="_blank" rel="noreferrer noopener">{data.repo}</a> : data.repo}

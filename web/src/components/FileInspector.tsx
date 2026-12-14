@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
-  AlertTriangle, Check, Copy, FileCode2, Maximize2, Minimize2, RotateCcw, Save, Search,
+  AlertTriangle, Check, Copy, FileCode2, RotateCcw, Save, Search,
 } from 'lucide-react';
 import { basicSetup } from 'codemirror';
 import { EditorState, Text, Transaction } from '@codemirror/state';
@@ -97,7 +97,6 @@ export function FileInspector() {
   const files = useMemo(() => tree.data?.files ?? [], [tree.data]);
   const reloadTree = tree.reload;
 
-  const [maximized, setMaximized] = useState(false);
   const [tab, setTab] = useState<string>(ALL);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -278,19 +277,6 @@ export function FileInspector() {
     } catch { /* clipboard unavailable (insecure context) */ }
   };
 
-  // Maximized: Esc exits, page behind does not scroll.
-  useEffect(() => {
-    if (!maximized) return;
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') setMaximized(false); };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [maximized]);
-
   // ---------- list filtering ----------
   const tabs = useMemo(() => {
     const dirs = [...new Set(files.map((f) => topDir(f.path)).filter((d): d is string => d !== null))].sort();
@@ -317,23 +303,12 @@ export function FileInspector() {
 
   return (
     <Card
-      className={`fi-card ${maximized ? 'fi-max' : ''}`}
+      className="fi-card"
       icon={<FileCode2 size={18} />}
       title="File inspector"
       meta={`${files.length} files watched`}
       flush
-      actions={
-        <button
-          type="button"
-          className="btn btn-icon btn-ghost"
-          onClick={() => setMaximized((m) => !m)}
-          title={maximized ? 'Exit full screen (Esc)' : 'Full screen'}
-          aria-label={maximized ? 'Exit full screen' : 'Full screen'}
-          aria-pressed={maximized}
-        >
-          {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-        </button>
-      }
+      expandable
     >
       <div className="fi-root" onKeyDown={onKeyDown}>
         <div className="fi-main">

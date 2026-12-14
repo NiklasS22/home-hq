@@ -1,11 +1,5 @@
 /* File inspector (bottom-left card). Prefix: fi- */
 
-.fi-card.fi-max {
-  position: fixed; inset: 0; z-index: 100;
-  border-radius: 0; border: 0;
-  background: var(--bg-2);
-}
-
 .fi-root { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .fi-main { flex: 1; min-height: 0; display: flex; }
 
@@ -15,7 +9,7 @@
   display: flex; flex-direction: column; min-height: 0;
   border-right: 1px solid var(--border);
 }
-.fi-max .fi-list-pane { width: 300px; }
+.card-max .fi-list-pane { width: 300px; }
 
 .fi-tabs { display: flex; gap: 4px; padding: 10px 12px 0; overflow-x: auto; scrollbar-width: none; }
 .fi-tabs::-webkit-scrollbar { display: none; }
@@ -108,6 +102,6 @@
 
 @media (max-width: 700px) {
   .fi-main { flex-direction: column; }
-  .fi-list-pane, .fi-max .fi-list-pane { width: auto; min-width: 0; max-height: 45%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .fi-list-pane, .card-max .fi-list-pane { width: auto; min-width: 0; max-height: 45%; border-right: 0; border-bottom: 1px solid var(--border); }
   .fi-editor-pane { min-height: 260px; }
 }
