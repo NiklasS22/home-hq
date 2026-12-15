@@ -1,0 +1,67 @@
+﻿.ow-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  container-type: size;
+  background: color-mix(in srgb, var(--bg) 26%, transparent);
+  user-select: none;
+  touch-action: manipulation;
+}
+.ow-wheel {
+  --ow-edge: min(142px, 50cqi, 50cqb);
+  position: absolute;
+  translate: -50% -50%;
+  width: calc(2 * var(--ow-edge) - 16px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--border-strong);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 12px 40px var(--bg);
+}
+.ow-actions {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(2, 1fr) / repeat(2, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.ow-wheel button {
+  --ow-tone: var(--accent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--card);
+  color: var(--text);
+  font-size: clamp(10px, min(5cqi, 5cqb), 13px);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ow-wheel svg { color: var(--ow-tone); }
+.ow-wheel .ow-edit { --ow-tone: var(--info); padding: 15% 0 0 15%; }
+.ow-wheel .ow-connect { padding: 15% 15% 0 0; }
+.ow-wheel .ow-insert { --ow-tone: var(--violet); grid-area: 2 / 2; padding: 0 15% 15% 0; }
+.ow-wheel .ow-disconnect { --ow-tone: var(--bad); padding: 0 0 15% 15%; }
+.ow-wheel .ow-close {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(44px, 20%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--bg-2);
+  border: 1px solid var(--border-strong);
+  --ow-tone: var(--text-2);
+}
+.ow-wheel button:disabled { --ow-tone: var(--muted); color: var(--muted); cursor: not-allowed; }
+.ow-wheel button:enabled:is(:hover, :focus-visible, :active) {
+  background: color-mix(in srgb, var(--ow-tone) 15%, var(--card));
+  color: var(--ow-tone);
+}
+.ow-wheel button:focus-visible { outline: 2px solid var(--ow-tone); outline-offset: -3px; }

@@ -1,24 +1,44 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { createContext, useContext, useState, useRef, useEffect, useMemo } from 'react';
 import { Background, BaseEdge, getBezierPath, type EdgeProps, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider,
   useReactFlow, useViewport, type Node, type NodeProps, type Connection } from '@xyflow/react';
 import { Bot, GitFork, Hand, Zap, Play, Expand, Shrink, X, Trash2, Undo2, Redo2, Copy, Plus, Download, Upload } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
-import { connect, initialFlow, parseFlow, paths, type Flow, type FlowNode } from './workflowModel';
+import { connect, initialFlow, parseFlow, paths, retarget, type Flow, type FlowNode } from './workflowModel';
+import { OutputPanel } from './OutputPanel';
+import { OutputWheel } from './OutputWheel';
 import { WorkflowInspector } from './WorkflowInspector';
 import './WorkflowEditor.css';
 
 const icons = { agent: Bot, gate: Hand, branch: GitFork, action: Play, trigger: Zap };
 const kinds = Object.keys(icons) as FlowNode['kind'][];
+type Output = { id: string; port: 0 | 1; edgeId?: string };
+type Mode = 'edit' | 'connect' | 'insert' | 'disconnect';
+const OpenOutput = createContext<(out: Output, x: number, y: number) => void>(() => {});
 
 function Step({ data }: NodeProps<Node<FlowNode>>) {
   const Icon = icons[data.kind];
+  const open = useContext(OpenOutput);
+  const start = useRef<{x: number; y: number} | null>(null);
+  function show(el: HTMLElement, index: number) {
+    const box = el.getBoundingClientRect();
+    open({ id: data.id, port: index === 1 ? 1 : 0 }, box.left + box.width / 2, box.top + box.height / 2);
+  }
   return <div className={'wf-step wf-' + data.kind}>
     <Handle type="target" position={Position.Left} />
     <span><Icon size={15}/>{data.kind === 'gate' ? 'Owner approval' : data.kind}</span>
     <strong title={data.title}>{data.title || 'Untitled'}</strong>
-    <div>{paths(data).map((text, i) => <small key={i} title={text}>{text}</small>)}</div>
+    <div className="wf-outcomes">{paths(data).map((text, i) =>
+      <button key={i} className="nodrag nopan" title={text} aria-label={data.title + ' output ' + (i + 1) + ': ' + text}
+        aria-haspopup="menu" onKeyDown={e => e.stopPropagation()}
+        onClick={e => { e.stopPropagation(); show(e.currentTarget, i); }}>{text}</button>)}</div>
     {paths(data).map((text, i) => <Handle key={i} type="source" id={String(i)}
-      position={Position.Right} title={text} style={{ top: i ? '77%' : '27%' }}/>)}
+      position={Position.Right} title={text + ' · Click for actions or drag to connect'}
+      onPointerDown={e => { start.current = { x: e.clientX, y: e.clientY }; }}
+      onClick={e => {
+        e.stopPropagation();
+        const origin = start.current;
+        if (!origin || Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < 6) show(e.currentTarget, i);
+      }} style={{ top: i ? '77%' : '27%' }}/>)}
   </div>;
 }
 const nodeTypes = { step: Step };
@@ -67,6 +87,9 @@ function Canvas({ storageKey }: { storageKey: string }) {
   const [flow, setFlow] = useState(start.flow);
   const [selection, select] = useState('');
   const current = flow.nodes.find(n => n.id === selection);
+  const [wheel, setWheel] = useState<(Output & { x: number; y: number }) | null>(null);
+  const [output, setOutput] = useState<(Output & { mode: Mode }) | null>(null);
+  const source = flow.nodes.find(n => n.id === wheel?.id);
   const [wide, widen] = useState(false);
   const [width, resize] = useState(355);
   const [full, fullscreen] = useState(false);
@@ -95,6 +118,7 @@ function Canvas({ storageKey }: { storageKey: string }) {
   }
 
   function history(back: boolean) {
+    setWheel(null);
     const next = (back ? past : future).at(-1);
     if (!next) return;
     setPast(back ? past.slice(0, -1) : [...past, flow]);
@@ -134,23 +158,37 @@ function Canvas({ storageKey }: { storageKey: string }) {
   }
 
   function remove() {
-    if (!selection) return;
+    if (!selection || output) return;
     commit({ nodes: flow.nodes.filter(n => n.id !== selection),
       edges: flow.edges.filter(e => current ? e.from !== selection && e.to !== selection : e.id !== selection) });
-    select('');
+    focus();
   }
   function focus(id = '') {
+    setOutput(null); setWheel(null);
     select(id); showMenu(false); widen(false); group.current = ''; notify('');
   }
-  function add(kind: FlowNode['kind'], copy?: FlowNode) {
+  function openWheel(out: Output, x: number, y: number) {
+    const box = canvas.current!.getBoundingClientRect();
+    focus(out.edgeId);
+    setWheel({ ...out, x: x - box.left, y: y - box.top });
+  }
+  function action(mode: Mode) {
+    if (!wheel) return;
+    const { id, port, edgeId } = wheel;
+    focus(id);
+    setOutput({ id, port, edgeId, mode });
+  }
+  function add(kind: FlowNode['kind'], copy?: FlowNode, origin?: Output) {
     const box = canvas.current!.getBoundingClientRect();
     let { x, y } = api.screenToFlowPosition({ x: box.left + box.width * .32, y: box.top + box.height / 2 });
     x = Math.round(x - 95); y = Math.round(y - 50);
+    if (origin && current) { x = current.x + 260; y = current.y + origin.port * 132; }
     while (flow.nodes.some(n => Math.abs(n.x - x) < 210 && Math.abs(n.y - y) < 120)) y += 132;
     const node: FlowNode = { id: newId(), kind, x, y,
       title: copy ? (copy.title.slice(0, 75) + ' copy') : 'New ' + kind,
       config: copy ? { ...copy.config } : {} };
-    commit({ ...flow, nodes: [...flow.nodes, node] });
+    const next = { ...flow, nodes: [...flow.nodes, node] };
+    commit(origin ? connect(next, { id: newId(), from: origin.id, port: origin.port, to: node.id }) : next);
     focus(node.id);
     requestAnimationFrame(() => api.setCenter(x + 95, y + 50, { zoom: api.getZoom() }));
   }
@@ -195,6 +233,11 @@ function Canvas({ storageKey }: { storageKey: string }) {
 
   return <section ref={editor} className={'wf' + (full ? ' wf-full' : '')}
     onKeyDown={e => {
+      if (wheel) {
+        if (e.key === 'Escape') setWheel(null);
+        if (e.key === 'Delete' && wheel.edgeId) remove();
+        return;
+      }
       if (e.key === 'Escape') {
         if (menu) showMenu(false); else if (wide) widen(false); else if (current) focus(); else if (full) void toggleFull();
       }
@@ -207,7 +250,7 @@ function Canvas({ storageKey }: { storageKey: string }) {
       <button className="btn btn-accent" onClick={() => showMenu(!menu)} aria-expanded={menu}><Plus size={16}/>Step</button>
       <button className="btn" title="Undo" disabled={!past.length} onClick={() => history(true)}><Undo2 size={16}/></button>
       <button className="btn" title="Redo" disabled={!future.length} onClick={() => history(false)}><Redo2 size={16}/></button>
-      <button className="btn" title="Delete selected" disabled={!current && !edges.some(e => e.selected)} onClick={remove}><Trash2 size={16}/></button>
+      <button className="btn" title="Delete selected" disabled={!!output || (!current && !edges.some(e => e.selected)) || (!!wheel && !wheel.edgeId)} onClick={remove}><Trash2 size={16}/></button>
       <button className="btn" title="Import JSON" onClick={() => upload.current?.click()}><Upload size={16}/></button>
       <input hidden ref={upload} type="file" accept=".json" onChange={e => {
         const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f);
@@ -221,9 +264,12 @@ function Canvas({ storageKey }: { storageKey: string }) {
     })}</div>}
     <div className="wf-body">
       <div className="wf-canvas" ref={canvas}>
+        <OpenOutput.Provider value={openWheel}>
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView fitViewOptions={{ padding: .21 }}
           minZoom={.12} maxZoom={2.5} deleteKeyCode={null} multiSelectionKeyCode={null}
-          onNodeClick={(_, n) => focus(n.id)} onEdgeClick={(_, e) => focus(e.id)} onPaneClick={() => focus()}
+          onNodeClick={(_, n) => focus(n.id)} onPaneClick={() => focus()}
+          onEdgeClick={(event, e) => openWheel({ id: e.source, port: e.sourceHandle === '1' ? 1 : 0,
+            edgeId: e.id }, event.clientX, event.clientY)}
           onConnect={link} onNodeDragStart={() => { drag.current = flow; }}
           onNodesChange={changes => {
             const moves = changes.filter(c => c.type === 'position');
@@ -241,6 +287,7 @@ function Canvas({ storageKey }: { storageKey: string }) {
           <Background gap={20} color="var(--border-strong)" size={1.5}/>
           <Zoom/>
         </ReactFlow>
+        </OpenOutput.Provider>
       </div>
       {current && <aside className={'wf-panel' + (wide ? ' wf-wide' : '')} style={{ width: wide ? '100%' : width }}>
         {!wide && <div className="wf-resize" onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
@@ -250,18 +297,36 @@ function Canvas({ storageKey }: { storageKey: string }) {
               resize(Math.max(290, Math.min(box.width - 130, box.right - e.clientX)));
             }
           }}/>}
-        <div className="wf-bar"><strong>Step settings</strong>
-          <button className="btn" title="Duplicate step" onClick={() => add(current.kind, current)}><Copy size={15}/></button>
+        <div className="wf-bar"><strong>{output ? 'Output settings' : 'Step settings'}</strong>
+          {output ? <button className="btn" onClick={() => focus(current.id)}>Step</button>
+            : <button className="btn" title="Duplicate step" onClick={() => add(current.kind, current)}><Copy size={15}/></button>}
           <button className="btn" title={wide ? 'Restore panel' : 'Maximize panel'} onClick={() => widen(!wide)}>{wide ? <Shrink size={15}/> : <Expand size={15}/>}</button>
           <button className="btn" title="Close settings" onClick={() => focus()}><X size={15}/></button>
         </div>
-        <div className="wf-scroll" onBlur={() => { group.current = ''; }}>
-          <WorkflowInspector node={current} update={patch => commit({ ...flow, nodes: flow.nodes.map(n =>
-            n.id === current.id ? { ...n, ...patch } : n) }, current.id)}/>
+        <div className="wf-scroll" key={JSON.stringify([current.id, output?.mode, output?.port])} onBlur={() => { group.current = ''; }}>
+          {output ? <OutputPanel node={current} flow={flow} port={output.port} mode={output.mode} edgeId={output.edgeId}
+            onPort={port => setOutput({ id: current.id, port, mode: 'edit' })}
+            update={config => commit({ ...flow, nodes: flow.nodes.map(n =>
+              n.id === current.id ? { ...n, config } : n) }, current.id + ':' + output.port)}
+            onConnect={target => link({ source: current.id, target, sourceHandle: String(output.port), targetHandle: null })}
+            onDisconnect={id => commit({ ...flow, edges: flow.edges.filter(e => e.id !== id) })}
+            onInsert={kind => add(kind, undefined, output)}
+            onRetarget={(id, target) => {
+              try { commit(retarget(flow, id, target)); }
+              catch { notify('Choose another destination. This connection is not valid.'); }
+            }}/> : <>
+            <div className="wf-quick">{paths(current).map((name, i) => <button key={i} className="btn" title={name}
+              onClick={() => setOutput({ id: current.id, port: i ? 1 : 0, mode: 'edit' })}>↗ {name}</button>)}</div>
+            <WorkflowInspector node={current} update={patch => commit({ ...flow, nodes: flow.nodes.map(n =>
+              n.id === current.id ? { ...n, ...patch } : n) }, current.id)}/>
+          </>}
         </div>
       </aside>}
+      {wheel && source && <OutputWheel x={wheel.x} y={wheel.y} title={paths(source)[wheel.port]}
+        canDisconnect={flow.edges.some(e => e.from === source.id && e.port === wheel.port)}
+        onAction={action} onClose={() => setWheel(null)}/>}
     </div>
-    <div className="wf-foot">Design only · Drag a right port to a left port to connect. Scroll to zoom. Select an arrow to delete it.</div>
+    <div className="wf-foot">Design only · Click an output or arrow for actions. Drag between ports to connect. Scroll to zoom.</div>
   </section>;
 }
 export default function WorkflowEditor({ storageKey }: { storageKey: string }) {

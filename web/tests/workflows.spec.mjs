@@ -93,3 +93,46 @@ test('deleting a single arrow keeps both nodes and supports undo', async ({ page
   await page.getByTitle('Undo', { exact: true }).click();
   await expect(edge).toHaveCount(1);
 });
+
+test('opening a port clears stale selection and supports keyboard navigation', async ({ page }) => {
+  await page.getByText('Refine ticket', { exact: true }).click();
+  const output = page.getByRole('button', { name: 'New ticket output 2: Error' });
+  await output.press('Enter');
+  await expect(page.getByTitle('Delete selected')).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Disconnect' })).toBeDisabled();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('menuitem', { name: 'Connect', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTitle('Delete selected')).toBeDisabled();
+});
+
+test('output-specific handoff and connections survive a reload', async ({ page }) => {
+  await page.getByRole('button', { name: 'Refine ticket output 2: Error' }).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.getByLabel('Output mode').selectOption('Decision');
+  await page.getByLabel('Output label').fill('Clarify');
+  await page.getByLabel('Handoff for this output').fill('Ask for details');
+  await page.getByLabel('Connect existing step').selectOption({ label: 'New ticket' });
+  await page.getByLabel('Change destination from New ticket').selectOption({ label: 'Run checks' });
+  await page.reload();
+  await page.getByRole('button', { name: 'Refine ticket output 2: Clarify' }).click();
+  await page.getByRole('menuitem', { name: 'Disconnect' }).click();
+  await expect(page.getByLabel('Handoff for this output')).toHaveValue('Ask for details');
+  await page.getByRole('button', { name: 'Disconnect Run checks' }).click();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(14);
+  await page.getByTitle('Undo', { exact: true }).click();
+  await expect(page.locator('.react-flow__edge')).toHaveCount(15);
+});
+
+test('adding a destination is undone with its connection and owner gates remain fixed', async ({ page }) => {
+  await page.getByRole('button', { name: 'Approve scope output 1: Approve' }).click();
+  await page.getByRole('menuitem', { name: 'Add step' }).click();
+  await expect(page.getByLabel('Output label')).toHaveCount(0);
+  await page.getByRole('complementary').getByRole('button', { name: 'Agent', exact: true }).click();
+  await expect(page.locator('.wf-step')).toHaveCount(13);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(15);
+  await page.getByTitle('Undo', { exact: true }).click();
+  await expect(page.locator('.wf-step')).toHaveCount(12);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(14);
+});
