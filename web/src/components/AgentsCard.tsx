@@ -3,7 +3,7 @@ import type { FocusEvent, KeyboardEvent, MouseEvent, RefObject, SyntheticEvent }
 import { Building2, GitPullRequest, LayoutGrid, List } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
-import { needsYou, openReview } from '../agentNeed';
+import { isVisibleAgent, needsYou, openReview } from '../agentNeed';
 import type { Agent, AgentsData, Room } from '../types';
 import './AgentsCard.css';
 
@@ -451,7 +451,7 @@ export function AgentsCard() {
   const wrap = useRef<HTMLDivElement>(null);
 
   const demo = data?.source === 'demo';
-  const agents = useMemo(() => (data ? orderAgents(data.agents, Date.now()) : []), [data]);
+  const agents = useMemo(() => (data ? orderAgents(data.agents.filter(isVisibleAgent), updatedAt?.getTime() ?? 0) : []), [data, updatedAt]);
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
 
   // Sessions sit at desks; subagents visit their parent's desk, or get a desk of their own when the
@@ -516,7 +516,7 @@ export function AgentsCard() {
   const title = (
     <>
       Agent HQ
-      {data && !demo && <span className="chip chip-ok" title="Live Claude Code sessions via hooks">Live</span>}
+      {data && !demo && <span className="chip chip-ok" title="Live agent sessions via hooks">Live</span>}
     </>
   );
   const meta = demo || !data
@@ -537,9 +537,9 @@ export function AgentsCard() {
               <RoomScene room={EMPTY_ROOM} desks={[]} visitors={new Map()} active={null} onHover={() => {}} />
             </div>
             <div className="ag-empty-text">
-              <strong>No Claude Code sessions yet</strong>
+              <strong>No active agent sessions</strong>
               <span className="muted">
-                Run <code>scripts\install-claude-hooks.ps1</code> on this PC, then start Claude Code.
+                Working agents and requests for your input appear here.
               </span>
             </div>
           </div>

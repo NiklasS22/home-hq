@@ -1,8 +1,11 @@
 import type { Agent } from './types';
 
+/** Idle sessions can still have open reviews. Only explicit completion removes an agent. */
+export const isVisibleAgent = (a: Agent) => !a.ended && a.need !== 'done';
+
 /** Waits for the user right now: a permission prompt or a question (demo data: status "blocked"). */
 export const needsYou = (a: Agent) =>
-  !a.ended && (a.need !== undefined ? a.need === 'permission' || a.need === 'answer' : a.status === 'blocked');
+  isVisibleAgent(a) && (a.need !== undefined ? a.need === 'permission' || a.need === 'answer' : a.status === 'blocked');
 
 const OPEN_REVIEW = 'hq:open-review';
 let pending: number | null = null;

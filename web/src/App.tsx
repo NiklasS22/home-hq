@@ -149,7 +149,7 @@ function TopBar({ tab, setTab, layoutSwitch }: { tab: Tab; setTab: (t: Tab) => v
       {layoutSwitch}
       <span className="spacer" />
       {waiting > 0 && (
-        <span className="needs-input" role="status" title="Claude Code sessions waiting for your answer (permission prompt or question)">
+        <span className="needs-input" role="status" title="Agent sessions waiting for your answer (permission prompt or question)">
           <b>{waiting}</b> Needs input
         </span>
       )}
