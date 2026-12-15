@@ -17,8 +17,9 @@ import path from 'node:path';
 const THEMES = ['teal', 'violet', 'amber', 'blue'];
 const IDLE_AFTER_MS = 2 * 60 * 1000;          // working -> idle if no event for 2 min
 const IDLE_IN_TOOL_MS = 15 * 60 * 1000;       // ...but allow long-running tools (builds, tests)
-const FORGET_ENDED_MS = 15 * 60 * 1000;       // drop ended sessions after 15 min
-const FORGET_STALE_MS = 6 * 60 * 60 * 1000;   // drop silent sessions after 6 h
+const FORGET_ENDED_MS = 5 * 60 * 1000;        // ended sessions stay (dimmed) for 5 min
+// Hooks carry no process id, so silence is the only sign that a session's process is gone.
+const FORGET_STALE_MS = 4 * 60 * 60 * 1000;
 const FORGET_SUB_MS = 5 * 60 * 1000;          // drop finished subagents after 5 min
 const MAX_SESSIONS = 50;
 const MAX_SUBAGENTS = 20;                     // per session
@@ -78,7 +79,6 @@ export class AgentTracker {
   constructor(dataDir) {
     this.file = path.join(dataDir, 'agent-state.json');
     this.sessions = new Map();
-    this.completedToday = { day: today(), count: 0 };
     this.saveTimer = null;
   }
 
@@ -88,7 +88,6 @@ export class AgentTracker {
       for (const s of raw.sessions ?? []) {
         if (s && typeof s.id === 'string') this.sessions.set(s.id, { subagents: {}, ...s });
       }
-      if (raw.completedToday?.day === today()) this.completedToday = raw.completedToday;
     } catch { /* first run */ }
   }
 
@@ -97,15 +96,10 @@ export class AgentTracker {
     this.saveTimer = setTimeout(async () => {
       try {
         await fs.mkdir(path.dirname(this.file), { recursive: true });
-        await fs.writeFile(this.file, JSON.stringify({ sessions: [...this.sessions.values()], completedToday: this.completedToday }));
+        await fs.writeFile(this.file, JSON.stringify({ sessions: [...this.sessions.values()] }));
       } catch (err) { console.error('[agents] save failed', err.message); }
     }, 1000);
     this.saveTimer.unref?.();
-  }
-
-  bumpCompleted() {
-    if (this.completedToday.day !== today()) this.completedToday = { day: today(), count: 0 };
-    this.completedToday.count++;
   }
 
   /** Get or create a session; enforces MAX_SESSIONS by dropping the quietest one. */
@@ -214,16 +208,14 @@ export class AgentTracker {
 
       case 'SubagentStop':
         // Also fires for Claude Code's internal agents (prompt suggestions, /btw) that never
-        // had a SubagentStart: only count agents we actually saw start.
+        // had a SubagentStart: only track agents we actually saw start.
         if (existing && existing.status !== 'done') {
           existing.status = 'done'; existing.activity = 'Finished'; existing.endedAt = now; existing.inTool = false;
-          this.bumpCompleted();
         }
         break;
 
       case 'Stop':
         s.status = 'idle'; s.activity = 'Waiting for you'; s.inTool = false;
-        this.bumpCompleted();
         break;
 
       case 'StopFailure':
@@ -262,17 +254,12 @@ export class AgentTracker {
     }
   }
 
-  /** AgentsData for the UI. Rooms are projects (working directories), most recent first. */
+  /** AgentsData for the UI. Rooms are projects (working directories); the UI orders them. */
   snapshot(now = Date.now()) {
     this.prune(now);
     const sessions = [...this.sessions.values()].sort((a, b) => (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
-    // Rooms: the 4 most recently active projects, preferring ones with a live session.
-    const roomIds = [];
-    for (const s of [...sessions.filter((x) => !x.ended), ...sessions.filter((x) => x.ended)]) {
-      if (!roomIds.includes(s.project)) roomIds.push(s.project);
-    }
-    // Sorted by name and themed by name hash so rooms don't jump around on every event.
-    const rooms = roomIds.slice(0, 4).sort((a, b) => a.localeCompare(b))
+    // Themed by name hash so a project keeps its colour.
+    const rooms = [...new Set(sessions.map((s) => s.project))].sort((a, b) => a.localeCompare(b))
       .map((p) => ({ id: p, name: p, theme: THEMES[hashStr(p) % THEMES.length] }));
     const quiet = (x) => now - (x.lastEventAt ?? 0) > (x.inTool ? IDLE_IN_TOOL_MS : IDLE_AFTER_MS);
 
@@ -290,6 +277,7 @@ export class AgentTracker {
         feature: s.project,
         progress: null,
         updated: ago(s.lastEventAt, now),
+        lastEventAt: s.lastEventAt ?? null,
         ended: !!s.ended,
       });
       for (const sub of Object.values(s.subagents ?? {})) {
@@ -306,6 +294,7 @@ export class AgentTracker {
           feature: s.project,
           progress: null,
           updated: ago(sub.lastEventAt, now),
+          lastEventAt: sub.lastEventAt ?? null,
         });
       }
     }
@@ -315,7 +304,6 @@ export class AgentTracker {
       lastEventAt: sessions[0]?.lastEventAt ?? null,
       rooms,
       agents,
-      stats: { completed: this.completedToday.day === today() ? this.completedToday.count : 0 },
     };
   }
 }
@@ -325,8 +313,6 @@ function hashStr(str) {
   for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
   return h;
 }
-
-function today() { return new Date().toISOString().slice(0, 10); }
 
 function ago(t, now) {
   if (!t) return '–';
