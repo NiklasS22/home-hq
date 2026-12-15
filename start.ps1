@@ -153,6 +153,12 @@ if (Test-Port 8088) {
   $env:HOME_HQ_ROOT = $root
   $env:ZIGBEE2MQTT_URL = $cfg['ZIGBEE2MQTT_URL']
   $env:ZIGBEE2MQTT_TOKEN = $cfg['ZIGBEE2MQTT_TOKEN']
+  $env:ROUTER_IP = $cfg['ROUTER_IP']
+  $env:ROUTER_SYSLOG_PORT = $cfg['ROUTER_SYSLOG_PORT']
+  $env:ROUTER_SYSLOG_BIND = $cfg['ROUTER_SYSLOG_BIND']
+  $env:ROUTER_SNMP_COMMUNITY = $cfg['ROUTER_SNMP_COMMUNITY']
+  $env:ROUTER_SNMP_INTERVAL = $cfg['ROUTER_SNMP_INTERVAL']
+  $env:ROUTER_WAN_IF = $cfg['ROUTER_WAN_IF']
   Start-Process -FilePath 'node' -ArgumentList 'src/index.js' -WorkingDirectory (Join-Path $root 'server') `
     -WindowStyle Hidden -RedirectStandardOutput "$logs\api.log" -RedirectStandardError "$logs\api.err.log"
 }

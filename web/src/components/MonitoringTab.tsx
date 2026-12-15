@@ -1,28 +1,19 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Activity, FileText, Gauge, Lock, Radio, Router, Search, ShieldAlert, Wifi,
+  Activity, FileText, Gauge, Lock, Radio, Search, ShieldAlert,
 } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { api } from '../auth';
 import { ago, usePoll } from '../usePoll';
-import { routerLog, wan, type Level, type LogLine } from '../mock/monitoring';
+import { RouterSection } from './RouterSection';
+import { SEV_CHIP, timeOf, useDebounced } from './monitoringShared';
 import type {
-  HealthData, HealthStatus, LogLevel, LogsData, MonitoredService, SecurityData, SecuritySeverity, ZigbeeEvent, ZigbeeMonitorData,
+  HealthData, HealthStatus, LogLevel, LogsData, MonitoredService, SecurityData, ZigbeeEvent, ZigbeeMonitorData,
 } from '../types';
 import './Monitoring.css';
 
 const HOUR = 3600_000;
-const timeOf = (t: number) => {
-  const d = new Date(t);
-  const opts: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], opts)
-    : d.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-};
-const mockClock = (minAgo: number) => timeOf(Date.now() - minAgo * 60_000);
-
 const STATUS_DOT: Record<HealthStatus, string> = { up: 'dot-ok', degraded: 'dot-warn', down: 'dot-bad' };
-const SEV_CHIP: Record<SecuritySeverity, string> = { low: 'chip-info', medium: 'chip-warn', high: 'chip-bad', critical: 'chip-bad mon-crit' };
 
 export function ToBeIntegrated({ what }: { what: string }) {
   return (
@@ -77,12 +68,12 @@ export function MonitoringTab() {
         <ZigbeeCard data={zigbee.data} error={zigbee.error} />
       </div>
 
-      <RouterSection />
+      <RouterSection isAdmin={isAdmin} />
     </main>
   );
 }
 
-function Kpi(props: { icon: ReactNode; label: string; value: string; sub: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }) {
+export function Kpi(props: { icon: ReactNode; label: string; value: string; sub: string; tone: 'ok' | 'warn' | 'bad' | 'neutral' }) {
   return (
     <div className={`kpi kpi-${props.tone}`}>
       <span className="kpi-icon">{props.icon}</span>
@@ -150,7 +141,7 @@ function SecurityCard({ data, error }: { data: SecurityData | null; error: strin
   const [filter, setFilter] = useState<'all' | 'important'>('all');
   const list = (data?.events ?? []).filter((e) => filter === 'all' || e.severity === 'high' || e.severity === 'critical');
   return (
-    <Card icon={<ShieldAlert size={18} />} title="Security" meta="Keycloak events" flush className="mon-sec"
+    <Card icon={<ShieldAlert size={18} />} title="Security" meta={`${(data?.sources ?? ['Keycloak']).join(' and ')} events`} flush className="mon-sec"
       actions={
         <div className="seg">
           <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
@@ -158,7 +149,7 @@ function SecurityCard({ data, error }: { data: SecurityData | null; error: strin
         </div>
       }>
       {!data ? <Loading error={error} /> : !data.available ? <div className="mon-empty">{data.message}</div> : list.length === 0 ? (
-        <div className="mon-empty">No {filter === 'important' ? 'high or critical ' : ''}events in keycloak.log since Keycloak started.</div>
+        <div className="mon-empty">No {filter === 'important' ? 'high or critical ' : ''}events yet.</div>
       ) : (
         <ul className="sec-list">
           {list.map((e, i) => (
@@ -180,15 +171,6 @@ function SecurityCard({ data, error }: { data: SecurityData | null; error: strin
 }
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
-
-function useDebounced<T>(value: T, ms: number) {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
-}
 
 function LogsCard() {
   const [source, setSource] = useState('all');
@@ -269,61 +251,6 @@ function ZigbeeCard({ data, error }: { data: ZigbeeMonitorData | null; error: st
           })}
         </ul>
       )}
-    </Card>
-  );
-}
-
-function RouterSection() {
-  return (
-    <section className="mon-section">
-      <h2 className="mon-section-title"><Router size={18} />Router <span className="chip chip-warn">coming soon</span></h2>
-      <ToBeIntegrated what="Router stats and syslog are not connected yet. Everything in this section is mock data." />
-      <div className="kpis kpis-2">
-        <Kpi icon={<Wifi size={18} />} label="Internet" value={wan.status === 'online' ? 'Online' : 'Offline'} tone="neutral"
-          sub={`${wan.down} ↓ / ${wan.up} ↑ Mbit/s · ${wan.latencyMs} ms`} />
-        <Kpi icon={<Router size={18} />} label="Network clients" value={String(wan.clients)} tone="neutral" sub={`WAN up ${wan.uptimeH} h`} />
-      </div>
-      <MockLogCard title="Router logs" icon={<Router size={18} />} lines={routerLog} className="mon-router" />
-    </section>
-  );
-}
-
-const MOCK_LEVELS: Level[] = ['debug', 'info', 'warn', 'error'];
-
-function MockLogCard({ title, icon, lines, className }: { title: string; icon: ReactNode; lines: LogLine[]; className?: string }) {
-  const sources = useMemo(() => ['all', ...Array.from(new Set(lines.map((l) => l.source))).sort()], [lines]);
-  const [source, setSource] = useState('all');
-  const [minLevel, setMinLevel] = useState<Level>('info');
-  const [q, setQ] = useState('');
-  const shown = lines.filter((l) =>
-    (source === 'all' || l.source === source) &&
-    MOCK_LEVELS.indexOf(l.level) >= MOCK_LEVELS.indexOf(minLevel) &&
-    (!q || `${l.source} ${l.msg}`.toLowerCase().includes(q.toLowerCase())),
-  );
-  return (
-    <Card icon={icon} title={title} mock flush className={className}
-      actions={
-        <div className="log-tools">
-          <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source">
-            {sources.map((s) => <option key={s} value={s}>{s === 'all' ? 'All sources' : s}</option>)}
-          </select>
-          <select value={minLevel} onChange={(e) => setMinLevel(e.target.value as Level)} aria-label="Minimum level">
-            {MOCK_LEVELS.map((l) => <option key={l} value={l}>{l}+</option>)}
-          </select>
-          <label className="mon-search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" /></label>
-        </div>
-      }>
-      <div className="log">
-        {shown.length === 0 && <div className="mon-empty">No matching lines.</div>}
-        {shown.map((l, i) => (
-          <div key={i} className={`log-line lv-${l.level}`}>
-            <span className="log-time">{mockClock(l.minAgo)}</span>
-            <span className="log-lv">{l.level.toUpperCase()}</span>
-            <span className="log-src">{l.source}</span>
-            <span className="log-msg">{l.msg}</span>
-          </div>
-        ))}
-      </div>
     </Card>
   );
 }

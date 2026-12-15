@@ -116,6 +116,9 @@ cd web && npm install && npm run dev               # UI on :5173, proxies /api
   Zigbee2MQTT's frontend WebSocket API (`ZIGBEE2MQTT_URL`, optional `ZIGBEE2MQTT_TOKEN`). Pairing and renaming need
   the `admin` role. Rooms and device types are kept in `DATA_DIR/devices.json`. Without `ZIGBEE2MQTT_URL` the
   Devices tab shows demo devices.
+- `GET /api/monitoring/router` (status, interfaces, 24 h traffic) and `GET /api/monitoring/router/log` (admins):
+  the router over SNMP and syslog, see below. Router log lines also appear in the service logs (source `router`) and
+  flagged ones in the security feed.
 
 ### Connecting Zigbee devices
 
@@ -134,3 +137,35 @@ cd web && npm install && npm run dev               # UI on :5173, proxies /api
 3. Add `ZIGBEE2MQTT_URL=http://localhost:8099` (and `ZIGBEE2MQTT_TOKEN=` with the same `auth_token`, if set) to
    `.env` and restart Home HQ. The token stays on the server; the browser only talks to the Home HQ API. The Devices
    tab then shows a "Live" banner and admins can pair devices with **Register device**.
+
+### Router monitoring
+
+Monitoring → Router shows the router's WAN status, uptime, throughput (24 h graph), interfaces and its log, without
+the router's web UI login (that UI allows only one session and has no read-only user). It uses two standard
+protocols, each optional:
+
+- **SNMP v2c, read-only**: Home HQ polls `sysUpTime`, `sysDescr` and the IF-MIB interface table every 60 s
+  (`ROUTER_SNMP_COMMUNITY`, `ROUTER_SNMP_INTERVAL`) and works out throughput from the byte counters.
+- **Remote syslog**: the router sends its log to this PC over UDP (`ROUTER_SYSLOG_PORT`). Home HQ accepts packets
+  only from `ROUTER_IP`, listens only on this PC's address in the router's network, keeps the newest 2000 lines in
+  `DATA_DIR/router-log.json` and flags logins, failed logins, attacks, firewall drops, new devices and WAN up/down.
+
+Setup on Windows (menu names from the German TP-Link Archer VR web UI):
+
+1. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-router.ps1`. It writes `ROUTER_IP`,
+   `ROUTER_SYSLOG_PORT` and a random `ROUTER_SNMP_COMMUNITY` to `.env` (never printed; it can put it on the
+   clipboard once), adds a Windows Firewall rule that allows the syslog port only from the router (needs
+   administrator rights; it offers to open an elevated window) and prints the router steps below with your values.
+2. Router UI → Erweitert → Systemtools → **SNMP-Einstellungen**: SNMP-Agent on, SNMP-Agent für WAN off,
+   Read-Only-Community = the generated value, Write-Community = a different random value (not the default `private`),
+   Trap-Manager-IP empty.
+3. Router UI → Erweitert → Systemtools → **Systemprotokoll → Protokolleinstellungen**: send the log to this PC's IP
+   on port 514, level *Information* (*Debug* adds a PPP keep-alive line every 10 s).
+4. Recommended: a DHCP address reservation for this PC (Erweitert → Netz → DHCP-Server → Adressreservierung), so
+   the router keeps sending to the right address.
+5. Restart Home HQ (`.\stop.ps1`, then `.\start.ps1`).
+
+Notes: SNMP v2c sends the community in clear text on the LAN, which is why it is read-only and random, and SNMP for
+WAN stays off. The WAN interface is picked by name (`ppp0`, `ptm0`, …); set `ROUTER_WAN_IF` if the wrong one is shown.
+With Docker only SNMP works: Docker rewrites the sender address of incoming UDP, so the syslog receiver would drop
+every packet. The list of connected clients needs the router login and is not shown.

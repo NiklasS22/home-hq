@@ -56,11 +56,55 @@
 
 .mon-empty { display: flex; align-items: center; gap: 8px; padding: 16px; color: var(--muted); font-size: 13px; }
 
-/* router section (mock until the router is connected) */
+/* router section */
 .mon-section { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .mon-section-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 700; color: var(--text-2); }
-.kpis-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.mon-router { height: 340px; }
+.rt-ip { font-size: 12px; font-weight: 400; }
+.rt-grid {
+  display: grid; gap: 16px;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas: 'traffic ifaces' 'log log';
+  grid-template-rows: 300px 420px;
+}
+.rt-traffic { grid-area: traffic; }
+.rt-ifaces { grid-area: ifaces; }
+.rt-log { grid-area: log; }
+@media (max-width: 1100px) {
+  .rt-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'traffic' 'ifaces' 'log'; grid-template-rows: 300px 340px 420px; }
+}
+.rt-setup { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; font-size: 13px; color: var(--text-2);
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); }
+.rt-setup ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.rt-setup code { font-family: var(--mono); font-size: 12px; color: var(--text); background: var(--bg-2); padding: 1px 5px; border-radius: 4px; }
+.rt-role { height: 18px; font-size: 10px; }
+
+/* traffic chart: download/upload colours checked for colour-blind separation on the dark card surface */
+.rt-chart { display: flex; flex-direction: column; gap: 6px; height: 100%; --rt-down: #11ad9b; --rt-up: #8b5cf6; }
+.rt-legend { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--text-2); }
+.rt-legend b { color: var(--text); font-weight: 600; }
+.rt-legend .spacer { flex: 1; }
+.rt-sw { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.rt-sw.rt-down { background: var(--rt-down); }
+.rt-sw.rt-up { background: var(--rt-up); }
+.rt-plot { position: relative; flex: 1; min-height: 120px; }
+.rt-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; cursor: crosshair; }
+.rt-line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.rt-line.rt-down { stroke: var(--rt-down); }
+.rt-line.rt-up { stroke: var(--rt-up); }
+.rt-grid-line { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 2 4; }
+.rt-axis { stroke: var(--border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rt-cross { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rt-tip { position: absolute; top: 4px; pointer-events: none; padding: 6px 10px; font-size: 12px; font-family: var(--mono);
+  background: var(--card-2); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); white-space: nowrap; }
+.rt-xaxis { display: flex; justify-content: space-between; font-size: 11px; }
+
+/* router log */
+.rt-log .card-body { display: flex; flex-direction: column; overflow: hidden; }
+.rt-log-tools { padding: 8px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.rt-log-tools .spacer { flex: 1; }
+.rt-log-tools .muted { font-size: 12px; }
+.rt-log-body { flex: 1; min-height: 0; overflow: auto; }
+.rt-sec { height: 18px; font-size: 10px; margin-right: 8px; font-family: var(--sans); }
 
 /* segmented toggle (shared with Devices) */
 .seg { display: flex; gap: 2px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; }

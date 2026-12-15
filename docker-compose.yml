@@ -59,6 +59,11 @@ services:
       DEMO_DATA: ${DEMO_DATA:-false}
       ZIGBEE2MQTT_URL: ${ZIGBEE2MQTT_URL:-}
       ZIGBEE2MQTT_TOKEN: ${ZIGBEE2MQTT_TOKEN:-}
+      # SNMP polling works from Docker; the syslog receiver does not (Docker rewrites the sender address), see README.
+      ROUTER_IP: ${ROUTER_IP:-192.168.1.1}
+      ROUTER_SNMP_COMMUNITY: ${ROUTER_SNMP_COMMUNITY:-}
+      ROUTER_SNMP_INTERVAL: ${ROUTER_SNMP_INTERVAL:-60}
+      ROUTER_WAN_IF: ${ROUTER_WAN_IF:-}
     volumes:
       - ${WORKSPACE_PATH:-./workspace}:/workspace
       - api-data:/data
