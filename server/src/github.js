@@ -158,6 +158,11 @@ export function swr(load, { freshMs = FRESH_MS, onError } = {}) {
       return { value, updating: Boolean(inflight), error };
     },
     refresh,
+    /** The last good value without waiting (undefined before the first load); starts a refresh when stale. */
+    peek() {
+      if ((value === undefined || Date.now() - at >= freshMs) && !inflight) refresh().catch((err) => onError?.(err));
+      return value;
+    },
     /** Replaces the cached value without a fetch (after a write) and marks it stale. */
     update(fn) { if (value !== undefined) value = fn(value); at = 0; },
     reset() { value = undefined; at = 0; error = null; },
@@ -517,6 +522,19 @@ function patchReviews(item) {
 export async function getReviews(_user) {
   const { value, updating, error } = await reviews.get();
   return { ...value, updating, ...(error ? { warning: `GitHub refresh failed: ${error.message}` } : {}) };
+}
+
+/**
+ * Open, non-draft pull requests from this repository's own branches that wait for a review, from the cached
+ * Feature review list. Never waits for GitHub: before the first load the list is empty.
+ */
+export function prsAwaitingReview() {
+  if (!githubConfigured()) return { repo: '', prs: [] };
+  const value = reviews.peek();
+  const prs = (value?.proposals ?? [])
+    .filter((p) => p.status === 'pending' && !p.draft && !p.external && p.branch && p.number)
+    .map((p) => ({ number: p.number, branch: p.branch, created: p.created }));
+  return { repo: conf().repo, prs };
 }
 
 /** For tests: forget cached card data and responses. */

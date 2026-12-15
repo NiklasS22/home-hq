@@ -5,14 +5,30 @@
 // in the AgentsData shape the UI already understands.
 //
 // Privacy: we only ever keep short, one-line, clipped strings (prompt summary, tool
-// description, file base names). Tool outputs (tool_response, error), file contents,
-// last_assistant_message and transcript paths are never read or stored.
+// description, file base names). Tool outputs (tool_response, error), file contents and
+// transcript paths are never read or stored.
+// Stop's last_assistant_message is read only to tell "asked you something" from "done": we keep
+// one sentence of it (the closing question, else the first sentence), with markdown stripped and
+// anything that looks like a token, key, password, email address or credentials in a URL masked,
+// clipped to 140 chars. The full message is never stored or logged. The UI renders that sentence
+// as plain text only (it is untrusted), and /api/agents needs the "user" or "admin" role.
+//
+// Which sessions wait for you ("need"):
+// - permission: a permission_prompt Notification (summary from the tool call that triggered it)
+// - answer: Stop with a closing question or request to choose/approve, an elicitation, or an
+//   idle_prompt when no Stop told us otherwise (idle_prompt also fires after every finished turn)
+// - pr: idle, and the git branch checked out in its cwd has an open, non-draft PR awaiting review
+// - done: Stop and nothing asked
+// The branch comes from .git/HEAD of the session's cwd, read only for folders inside the user
+// profile (after resolving symlinks), and counts only when the repo's GitHub remote is our repo.
 //
 // Hook input reference: https://code.claude.com/docs/en/hooks.md
 // Note: SessionStart only supports command/mcp_tool hooks, so with http hooks a session
 // first appears on its first UserPromptSubmit (or tool event).
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { maskSecrets } from './monitoring.js';
 
 const THEMES = ['teal', 'violet', 'amber', 'blue'];
 const IDLE_AFTER_MS = 2 * 60 * 1000;          // working -> idle if no event for 2 min
@@ -72,14 +88,145 @@ function describeTool(name, input) {
   }
 }
 
+/* ------------------------------------------------------------ need summary */
+
+const MAX_NEED = 140;
+const EXTRA_MASKS = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '***'],
+  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1***@'],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '***@***'],
+  [/\b(sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})/g, '***'],
+  [/\b(password|passwort|pwd|passphrase|pin)(\s+(?:is|ist|was|lautet))\s+\S+/gi, '$1$2 ***'],
+  [/\b[0-9a-f]{32,}\b/gi, '***'],
+];
+
+/** Masks anything that looks like a secret or personal address. */
+export function maskText(s) {
+  let out = maskSecrets(s);
+  for (const [re, sub] of EXTRA_MASKS) out = out.replace(re, sub);
+  return out;
+}
+
+/** Markdown and HTML-ish markup reduced to plain words (the UI shows plain text anyway). */
+function plain(s) {
+  return s
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/<[^>]{0,200}>/g, ' ')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/(\*\*|__|~~)/g, '')
+    .replace(/(^|\s)[*_](\S)/g, '$1$2')
+    .replace(/(\S)[*_](?=\s|$|[.,!?:;])/g, '$1');
+}
+
+const sentences = (para) => para.replace(/\s+/g, ' ').trim().split(/(?<=[.!?…])\s+(?=\S)/).filter(Boolean);
+const isQuestion = (s) => /\?[\s"')\]*_]*$/.test(s) || /\?\s*\p{Extended_Pictographic}*$/u.test(s);
+// Closing lines that ask the user to choose or approve without a question mark.
+const ASKS = /\b(let me know|please (confirm|approve|review|choose|decide|advise)|your (call|choice|approval|go-?ahead|decision)|awaiting your|waiting for your|which (one|option|approach) (do|would|should)|sag(?:e|t)? (mir )?bescheid|bitte (bestätige|entscheide|wähle))\b/i;
+
+/** One masked line for the UI and whether the message asks the user something. */
+export function summarizeReply(msg) {
+  if (typeof msg !== 'string' || !msg.trim()) return { asks: false, text: '' };
+  // Only the start (first sentence) and the end (closing question) are ever looked at.
+  const head = msg.slice(0, 2000);
+  const tail = msg.length > 4000 ? msg.slice(-2000) : msg.slice(2000);
+  const one = (s) => clip(maskText(clip(s, 1000)), MAX_NEED);
+  const blocks = (t) => t.split(/\n\s*\n/).filter((p) => p.trim());
+  const raw = blocks(msg.length > 2000 ? tail : head);
+  const last = sentences(plain(raw.at(-1) ?? ''));
+  // "Which one?" followed by a list of options: the question closes the paragraph before the list.
+  const isList = raw.length > 1 && /^\s*([-*+]|\d+[.)])\s/m.test(raw.at(-1));
+  const before = isList ? sentences(plain(raw.at(-2))).slice(-1) : [];
+  const q = [...last].reverse().find(isQuestion) ?? before.find(isQuestion);
+  if (q) return { asks: true, text: one(q) };
+  const a = [...last].reverse().find((x) => ASKS.test(x)) ?? before.find((x) => ASKS.test(x));
+  if (a) return { asks: true, text: one(a) };
+  const first = sentences(plain(blocks(head)[0] ?? ''))[0] ?? '';
+  return { asks: false, text: one(first) };
+}
+
+/* ------------------------------------------------------------ git branch */
+
+const SMALL = 64 * 1024;
+async function readSmall(file) {
+  const fh = await fs.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(SMALL);
+    const { bytesRead } = await fh.read(buf, 0, SMALL, 0);
+    return buf.toString('utf8', 0, bytesRead);
+  } finally { await fh.close(); }
+}
+const inside = (p, root) => {
+  const rel = path.relative(root, p);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+/**
+ * Branch checked out in `cwd` and the GitHub repos ("owner/name", lower case) its remotes point to.
+ * Reads only .git, HEAD, commondir and config, and only below `root` (symlinks resolved). Null otherwise.
+ */
+export async function gitInfo(cwd, root) {
+  if (typeof cwd !== 'string' || !cwd || !path.isAbsolute(cwd) || typeof root !== 'string' || !root) return null;
+  try {
+    const realRoot = await fs.realpath(root);
+    let dir = await fs.realpath(cwd);
+    if (!inside(dir, realRoot)) return null;
+    for (let i = 0; i < 40 && inside(dir, realRoot); i++) {
+      const dotgit = path.join(dir, '.git');
+      const st = await fs.stat(dotgit).catch(() => null);
+      if (st) {
+        let gitdir = dotgit;
+        if (st.isFile()) {
+          const m = /^gitdir:\s*(.+?)\s*$/m.exec(await readSmall(dotgit));
+          if (!m) return null;
+          gitdir = await fs.realpath(path.resolve(dir, m[1]));
+          if (!inside(gitdir, realRoot)) return null;
+        }
+        const head = /^ref: refs\/heads\/([A-Za-z0-9._/-]{1,200})\s*$/.exec(await readSmall(path.join(gitdir, 'HEAD')));
+        if (!head) return null;
+        let common = gitdir;
+        const cd = await readSmall(path.join(gitdir, 'commondir')).catch(() => '');
+        if (cd.trim()) {
+          common = await fs.realpath(path.resolve(gitdir, cd.trim()));
+          if (!inside(common, realRoot)) return null;
+        }
+        const config = await readSmall(path.join(common, 'config')).catch(() => '');
+        const repos = [...config.matchAll(/^\s*url\s*=\s*\S*github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?\s*$/gim)]
+          .map((m) => m[1].toLowerCase());
+        return { branch: head[1], repos };
+      }
+      const up = path.dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  } catch { /* unreadable: no branch */ }
+  return null;
+}
+
 /** Notification types that mean "the agent waits for a human to decide something". */
-const BLOCKING_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
+const ANSWER_NOTIFICATIONS = new Set(['elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
+const GIT_TTL_MS = 30 * 1000;
 
 export class AgentTracker {
-  constructor(dataDir) {
+  /** `gitRoot`: only working directories below it are checked for a git branch. */
+  constructor(dataDir, { gitRoot = os.homedir() } = {}) {
     this.file = path.join(dataDir, 'agent-state.json');
     this.sessions = new Map();
     this.saveTimer = null;
+    this.gitRoot = gitRoot;
+    this.git = new Map(); // cwd -> { at, info }
+  }
+
+  /** Refreshes the cached branch of every live session's cwd (at most every GIT_TTL_MS). */
+  async resolveGit(now = Date.now()) {
+    const cwds = new Set([...this.sessions.values()].filter((s) => !s.ended && s.cwd).map((s) => s.cwd));
+    for (const k of this.git.keys()) if (!cwds.has(k)) this.git.delete(k);
+    await Promise.all([...cwds].map(async (cwd) => {
+      const hit = this.git.get(cwd);
+      if (hit && now - hit.at < GIT_TTL_MS) return;
+      this.git.set(cwd, { at: now, info: await gitInfo(cwd, this.gitRoot) });
+    }));
   }
 
   async load() {
@@ -111,7 +258,7 @@ export class AgentTracker {
       for (const x of this.sessions.values()) if (!oldest || (x.lastEventAt ?? 0) < (oldest.lastEventAt ?? 0)) oldest = x;
       if (oldest) this.sessions.delete(oldest.id);
     }
-    s = { id: sid, title: '', cwd: '', project: '', startedAt: now, lastEventAt: now, status: 'idle', task: '', activity: '', model: '', inTool: false, subagents: {}, ended: false };
+    s = { id: sid, title: '', cwd: '', project: '', startedAt: now, lastEventAt: now, status: 'idle', task: '', activity: '', model: '', inTool: false, subagents: {}, ended: false, need: null, needText: '', needAt: null };
     this.sessions.set(sid, s);
     return s;
   }
@@ -148,6 +295,7 @@ export class AgentTracker {
     if (typeof ev.session_title === 'string' && ev.session_title.trim()) s.title = clip(ev.session_title, 40);
     s.lastEventAt = now;
     if (kind !== 'SessionEnd') { s.ended = false; delete s.endedAt; }
+    const setNeed = (need, text = '') => { s.need = need; s.needText = need ? text : ''; s.needAt = need ? now : null; };
 
     // Events fired from inside a subagent carry agent_id (+ agent_type).
     const aid = id(ev.agent_id);
@@ -163,15 +311,18 @@ export class AgentTracker {
       case 'UserPromptSubmit':
         s.task = summarizePrompt(ev.prompt) || s.task;
         s.status = 'working'; s.activity = 'Thinking…'; s.inTool = false;
+        setNeed(null);
         break;
 
       case 'PreToolUse': {
         const what = describeTool(ev.tool_name, ev.tool_input);
+        s.lastTool = { name: clip(ev.tool_name, 40), what };
         if (aid) {
           const sub = this.subagent(s, aid, ev.agent_type, now);
           sub.status = 'working'; sub.activity = what; sub.inTool = true;
         } else {
           s.status = 'working'; s.activity = what; s.inTool = true;
+          setNeed(null);
         }
         break;
       }
@@ -182,17 +333,28 @@ export class AgentTracker {
           const sub = this.subagent(s, aid, ev.agent_type, now);
           sub.status = 'working'; sub.inTool = false;
         } else {
-          // A permission prompt that got answered ends up here: back to work.
           s.status = 'working'; s.inTool = false;
         }
+        // The tool ran, so any permission prompt was answered.
+        if (s.need === 'permission') { setNeed(null); if (aid) s.status = 'working'; }
         break;
 
       case 'Notification': {
         const type = typeof ev.notification_type === 'string' ? ev.notification_type : '';
-        if (BLOCKING_NOTIFICATIONS.has(type) || (!type && s.status === 'working')) {
-          s.status = 'blocked'; s.activity = clip(ev.message) || 'Needs your attention';
+        if (type === 'permission_prompt' || (!type && s.status === 'working')) {
+          const t = s.lastTool;
+          const ask = t?.name ? `Allow ${t.name}: ${t.what}?` : clip(maskText(clip(ev.message, 500)), MAX_NEED);
+          s.status = 'blocked'; s.activity = 'Waiting for permission';
+          setNeed('permission', clip(maskText(ask), MAX_NEED) || 'Permission needed');
+        } else if (ANSWER_NOTIFICATIONS.has(type)) {
+          s.status = 'blocked'; s.activity = 'Waiting for your answer';
+          setNeed('answer', clip(maskText(clip(ev.message, 500)), MAX_NEED) || 'Waiting for your answer');
         } else if (type === 'idle_prompt') {
-          s.status = 'idle'; s.activity = 'Waiting for your input';
+          if (!s.need) setNeed('answer', 'Waiting for your input');
+          s.status = s.need === 'answer' || s.need === 'permission' ? 'blocked' : 'idle';
+          s.activity = s.need === 'done' ? 'Finished' : 'Waiting for your input';
+        } else if (type === 'elicitation_complete' && s.need === 'answer') {
+          setNeed(null); s.status = 'working'; s.activity = 'Thinking…';
         }
         // auth_*, quota_*, elicitation_complete, ... don't change what the agent is doing.
         break;
@@ -214,21 +376,33 @@ export class AgentTracker {
         }
         break;
 
-      case 'Stop':
-        s.status = 'idle'; s.activity = 'Waiting for you'; s.inTool = false;
+      case 'Stop': {
+        s.inTool = false;
+        const reply = summarizeReply(ev.last_assistant_message);
+        if (reply.asks) {
+          s.status = 'blocked'; s.activity = 'Waiting for your answer';
+          setNeed('answer', reply.text);
+        } else {
+          s.status = 'idle'; s.activity = 'Finished';
+          setNeed('done', reply.text);
+        }
         break;
+      }
 
       case 'StopFailure':
         s.status = 'blocked'; s.inTool = false;
         s.activity = `API error: ${clip(ev.error, 40) || 'unknown'}`;
+        setNeed(null);
         break;
 
       case 'Interrupt':
         s.status = 'idle'; s.activity = 'Interrupted'; s.inTool = false;
+        setNeed(null);
         break;
 
       case 'SessionEnd':
         s.ended = true; s.status = 'idle'; s.activity = 'Session ended'; s.endedAt = now; s.inTool = false;
+        setNeed(null);
         for (const sub of Object.values(s.subagents)) {
           if (sub.status !== 'done') { sub.status = 'done'; sub.endedAt = now; sub.inTool = false; }
         }
@@ -254,8 +428,11 @@ export class AgentTracker {
     }
   }
 
-  /** AgentsData for the UI. Rooms are projects (working directories); the UI orders them. */
-  snapshot(now = Date.now()) {
+  /**
+   * AgentsData for the UI. Rooms are projects (working directories); the UI orders them.
+   * `prs`: open pull requests awaiting review ({ number, branch, created }) in GitHub repo `repo`.
+   */
+  snapshot(now = Date.now(), { prs = [], repo = '' } = {}) {
     this.prune(now);
     const sessions = [...this.sessions.values()].sort((a, b) => (b.lastEventAt ?? 0) - (a.lastEventAt ?? 0));
     // Themed by name hash so a project keeps its colour.
@@ -263,9 +440,31 @@ export class AgentTracker {
       .map((p) => ({ id: p, name: p, theme: THEMES[hashStr(p) % THEMES.length] }));
     const quiet = (x) => now - (x.lastEventAt ?? 0) > (x.inTool ? IDLE_IN_TOOL_MS : IDLE_AFTER_MS);
 
+    const want = typeof repo === 'string' ? repo.toLowerCase() : '';
+    const prOf = (s) => {
+      const info = want && s.cwd ? this.git.get(s.cwd)?.info : null;
+      if (!info || !info.repos.includes(want)) return null;
+      return prs.find((p) => p && p.branch === info.branch) ?? null;
+    };
+
     const agents = [];
     for (const s of sessions) {
       const status = s.status === 'working' && quiet(s) ? 'idle' : s.status;
+      let need = s.ended ? null : s.need ?? null;
+      if (need === 'permission' || need === 'answer') {
+        if (status !== 'blocked') need = null;
+      }
+      let needText = need ? s.needText ?? '' : '';
+      let needAt = need ? s.needAt ?? null : null;
+      let pr = null;
+      if (!s.ended && status === 'idle') {
+        const open = prOf(s);
+        if (open) {
+          need = 'pr'; pr = open.number;
+          needText = `PR #${open.number} waiting for your review`;
+          needAt = Date.parse(open.created) || s.needAt || s.lastEventAt || null;
+        }
+      }
       agents.push({
         id: s.id,
         name: s.title || `Claude ${s.id.slice(0, 4)}`,
@@ -279,6 +478,10 @@ export class AgentTracker {
         updated: ago(s.lastEventAt, now),
         lastEventAt: s.lastEventAt ?? null,
         ended: !!s.ended,
+        need,
+        needText,
+        needAt,
+        pr,
       });
       for (const sub of Object.values(s.subagents ?? {})) {
         if (sub.status === 'done') continue;
