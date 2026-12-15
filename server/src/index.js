@@ -19,7 +19,9 @@ import {
   HealthMonitor, LEVELS, LOG_SOURCES, MAX_LINES, flagFailedLoginBursts, httpCheck, linkTargets, maskSecrets, readLogs, readSecurityEvents,
 } from './monitoring.js';
 import { RouterSnmp, RouterSyslog } from './router.js';
-import { decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured } from './github.js';
+import {
+  decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured, requestRebase, updateBranch,
+} from './github.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -330,6 +332,26 @@ app.post(
     } catch (e) { next(e); }
   },
 );
+
+// Admin shortcuts for open PRs: merge main into the branch, or ask the agent to resolve conflicts.
+app.post('/api/reviews/:id/action', requireRole('admin'), async (req, res, next) => {
+  try {
+    const { action, sha } = req.body ?? {};
+    if (cfg.demoData) throw httpError(400, 'not available with demo data');
+    if (!githubConfigured()) return res.status(503).json({ error: GITHUB_MISSING });
+    if (!/^\d+$/.test(req.params.id)) throw httpError(400, 'not a pull request number');
+    if (!['update_branch', 'request_rebase'].includes(action)) throw httpError(400, 'action must be update_branch or request_rebase');
+    try {
+      const n = Number(req.params.id);
+      const item = action === 'update_branch' ? await updateBranch(n, sha) : await requestRebase(n, req.user.username);
+      console.log(`[reviews] ${req.user.username} ran ${action} on #${n}`);
+      return res.json(item);
+    } catch (err) {
+      if (!err.status || err.status >= 500) console.error(`[github] ${err.status ?? ''} ${err.message}`);
+      return res.status(githubStatus(err)).json({ error: err.message });
+    }
+  } catch (e) { next(e); }
+});
 
 async function loadServices() {
   let services;
