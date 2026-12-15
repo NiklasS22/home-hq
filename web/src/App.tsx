@@ -14,6 +14,7 @@ import { ServicesSection } from './components/ServicesSection';
 import { ControlTab } from './components/ControlTab';
 import { MonitoringTab } from './components/MonitoringTab';
 import { DevicesTab } from './components/DevicesTab';
+import { SetupTab } from './components/SetupTab';
 import { RestartButton } from './components/RestartButton';
 
 const TABS = [
@@ -21,6 +22,7 @@ const TABS = [
   { id: 'monitoring', label: 'Monitoring' },
   { id: 'devices', label: 'Devices' },
   { id: 'control', label: 'Control' },
+  { id: 'setup', label: 'Setup' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 const tabFromHash = (): Tab => TABS.find((t) => `#${t.id}` === location.hash)?.id ?? 'dashboard';
@@ -64,6 +66,7 @@ export default function App() {
       {tab === 'monitoring' && <MonitoringTab />}
       {tab === 'devices' && <DevicesTab />}
       {tab === 'control' && <ControlTab />}
+      {tab === 'setup' && <SetupTab />}
     </div>
   );
 }

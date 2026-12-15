@@ -72,7 +72,11 @@ services:
         condition: service_healthy
 
   web:
-    build: ./web
+    build:
+      context: ./web
+      # The Setup tab bundles docs/guides, which lives outside the web/ build context.
+      additional_contexts:
+        guides: ./docs/guides
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:8088:80"
