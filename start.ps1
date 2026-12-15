@@ -114,6 +114,9 @@ if (Test-Port 8080) {
   $env:KC_BOOTSTRAP_ADMIN_USERNAME = $cfg['KEYCLOAK_ADMIN_USER']
   $env:KC_BOOTSTRAP_ADMIN_PASSWORD = $cfg['KEYCLOAK_ADMIN_PASSWORD']
   $env:DASHBOARD_URL = $cfg['DASHBOARD_URL']
+  # Behind an HTTPS proxy (e.g. tailscale serve) Keycloak must issue tokens for the public URL the API checks.
+  if (Test-LocalUrl $cfg['KEYCLOAK_PUBLIC_URL']) { Remove-Item Env:KC_HOSTNAME -ErrorAction SilentlyContinue }
+  else { $env:KC_HOSTNAME = $cfg['KEYCLOAK_PUBLIC_URL'] }
   # Keycloak's event logger writes successful logins at DEBUG by default; INFO puts them in keycloak.log for the Monitoring tab.
   $env:KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL = 'info'
   Start-Process -FilePath "$kc\bin\kc.bat" -ArgumentList 'start-dev', '--http-port=8080', "--http-host=$bind", '--import-realm' `
