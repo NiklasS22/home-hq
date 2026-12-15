@@ -10,13 +10,15 @@ export type Agent = {
   parent?: string;
   /** Live data only: what it is doing right now, e.g. "Editing App.tsx". */
   activity?: string;
+  /** Live data only: epoch ms of the last hook event, for ordering. */
+  lastEventAt?: number | null;
   ended?: boolean;
 };
 export type AgentsData = {
   /** 'claude-code-hooks' = live, 'demo' = seed mock data. */
   source?: 'claude-code-hooks' | 'demo';
   lastEventAt?: number | null;
-  rooms: Room[]; agents: Agent[]; stats: { completed: number };
+  rooms: Room[]; agents: Agent[];
 };
 
 export type Proposal = {
