@@ -119,6 +119,12 @@ button { font: inherit; color: inherit; }
 .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--card-2); display: grid; place-items: center; color: var(--accent); border: 1px solid var(--border); }
 .tabs { display: flex; gap: 4px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
 .tab { border: 0; background: transparent; padding: 6px 14px; border-radius: 7px; cursor: pointer; color: var(--text-2); font-weight: 600; }
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; gap: 10px 12px; }
+  .topbar .tabs { order: 10; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; }
+  .topbar .tab { flex: none; padding: 6px 12px; }
+  .topbar .stats { display: none; }
+}
 .tab[aria-selected='true'] { background: var(--card-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .topbar .spacer { flex: 1; }
 .stats { display: flex; gap: 6px; align-items: center; }
