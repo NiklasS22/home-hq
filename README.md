@@ -44,6 +44,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1   # once
 
 Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File .\scripts\launcher.ps1`. Remove the shortcuts with `install-launcher.ps1 -Uninstall`.
 
+`install-launcher.ps1 -StartAtLogon` also starts Home HQ when you log on to Windows (a scheduled task "Home HQ start" for your account only, no admin rights; `-NoStartAtLogon` removes it). Without either switch it asks.
+
+### Maintenance in the dashboard (admins)
+
+**Setup → Maintenance** does what the launcher does while Home HQ runs: status of the API, Keycloak, Zigbee2MQTT and the router feeds, the running commit and whether `origin/main` is ahead, the actions Restart, Pull & restart, Rebuild web, Stop Home HQ and Install/repair Claude Code hooks (fixed scripts, one at a time, each logged with the admin's name), and user access (grant access, make admin, remove access). Commands that take a token or password (`setup-github.ps1`, `setup-router.ps1`, `create-admin.ps1`) stay scripts; the section shows them ready to copy. To start Home HQ when it is down you still need the launcher, `start.ps1` or logon start.
+
+User access goes through the Keycloak client `home-hq-users`, a service account with only `view-users` and `manage-users` in realm `home`. `start.ps1` creates it with `scripts\setup-users-client.ps1` and keeps its secret as `HOME_HQ_USERS_CLIENT_SECRET` in `.env`. Keycloak doesn't let that account change Keycloak admin rights, so accounts promoted with `create-admin.ps1` (which also get `manage-users`) are lowered in the Keycloak admin console.
+
 ### Phase 2 setup (once)
 
 All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
@@ -79,7 +87,7 @@ First start takes about a minute (Keycloak imports the `home` realm). Then:
 
 ### Users and registration
 
-- Self-registration is on, but a registered account sees nothing until an admin grants it the realm role `user` (or `admin`): the API answers 403 and the dashboard shows "Waiting for access". Grant it with `scripts\create-admin.ps1 -Username <name> -PromoteOnly -AccessOnly` or in **Manage users** → Users → Role mapping. Once everyone is set up you can turn registration off: Keycloak admin → realm `home` → Realm settings → Login → "User registration".
+- Self-registration is on, but a registered account sees nothing until an admin grants it the realm role `user` (or `admin`): the API answers 403 and the dashboard shows "Waiting for access". Grant it in **Setup → Maintenance → Users**, with `scripts\create-admin.ps1 -Username <name> -PromoteOnly -AccessOnly` or in **Manage users** → Users → Role mapping. Once everyone is set up you can turn registration off: Keycloak admin → realm `home` → Realm settings → Login → "User registration".
 - Password policy: at least 10 characters, not equal to the username (or, on new installs, the email). Brute-force protection is on.
 - Password reset by email is off (no mail server). Reset passwords in the admin console.
 - The `admin` role may approve/reject PRs, pair devices, see logs and restart, and sees **Manage users**; grant it with `scripts\create-admin.ps1` (or in the admin console).

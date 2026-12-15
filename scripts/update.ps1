@@ -2,9 +2,11 @@
 #   1. git pull --ff-only, only when the checkout is on a clean main branch (skip with -NoPull)
 #   2. npm ci where a package-lock.json changed, then rebuild the web app
 #   3. stop the dashboard on :8088 and start it again with start.ps1 (Keycloak keeps running)
+# -BuildOnly skips the pull and the restart: the running API serves the new web\dist right away.
 # If the pull, install or build fails, the running dashboard is left alone.
 # Progress goes to .local\logs\update.log, the result to .local\logs\update-status.json.
-param([switch]$NoPull)
+param([switch]$NoPull, [switch]$BuildOnly)
+if ($BuildOnly) { $NoPull = $true }
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $logs = Join-Path $root '.local\logs'
@@ -66,6 +68,11 @@ try {
   Set-Status 'running' 'Building web app' $from $to
   Push-Location (Join-Path $root 'web')
   try { Invoke-Native 'web build' { npm run build } } finally { Pop-Location }
+
+  if ($BuildOnly) {
+    Set-Status 'done' "Rebuilt the web app at $to (no restart)" $from $to
+    return
+  }
 
   Set-Status 'running' 'Restarting dashboard' $from $to
   Get-NetTCPConnection -LocalPort 8088 -State Listen -ErrorAction SilentlyContinue |

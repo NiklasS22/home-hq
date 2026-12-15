@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, CircleCheck, ListChecks, RotateCcw } from 'lucide-react';
+import { BookOpen, CircleCheck, ListChecks, RotateCcw, Wrench } from 'lucide-react';
 import { Card } from './Card';
 import { Markdown, parseMarkdown, type MdContext } from '../markdown';
+import { api } from '../auth';
+import { MaintenancePanel } from './MaintenancePanel';
 import './Setup.css';
 
 // Bundled at build time from the repo's docs/guides, so the guides read the same on GitHub and here.
@@ -35,6 +37,8 @@ const GUIDES: Guide[] = Object.entries(SOURCES)
 
 const CATEGORIES = [...new Set(GUIDES.map((g) => g.category))];
 const GUIDE_KEY = 'hq.setup.guide';
+/** Pseudo-guide slug for the admin-only Maintenance section. */
+const MAINTENANCE = 'maintenance';
 const doneKey = (slug: string) => `hq.setup.done.${slug}`;
 
 function readDone(slug: string): Set<string> {
@@ -64,10 +68,15 @@ export function SetupTab() {
   const [slug, setSlug] = useState(() => {
     try {
       const s = localStorage.getItem(GUIDE_KEY);
-      return GUIDES.some((g) => g.slug === s) ? s! : GUIDES[0]?.slug ?? '';
+      return s === MAINTENANCE || GUIDES.some((g) => g.slug === s) ? s! : GUIDES[0]?.slug ?? '';
     } catch { return GUIDES[0]?.slug ?? ''; }
   });
   const { done, save, count } = useChecklists();
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  useEffect(() => {
+    api<{ isAdmin?: boolean }>('/api/me').then((me) => setIsAdmin(!!me.isAdmin)).catch(() => setIsAdmin(false));
+  }, []);
+  const maintenance = slug === MAINTENANCE && !!isAdmin;
   const guide = GUIDES.find((g) => g.slug === slug) ?? GUIDES[0];
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -93,7 +102,7 @@ export function SetupTab() {
       },
   };
 
-  if (!guide) {
+  if (!guide && !maintenance) {
     return <main className="su"><Card icon={<BookOpen size={18} />} title="Setup"><div className="muted">No guides found in docs/guides.</div></Card></main>;
   }
 
@@ -106,7 +115,8 @@ export function SetupTab() {
       <nav className="su-nav" aria-label="Guides">
         <label className="su-select">
           <span className="muted">Guide</span>
-          <select value={guide.slug} onChange={(e) => open(e.target.value)}>
+          <select value={maintenance ? MAINTENANCE : guide.slug} onChange={(e) => open(e.target.value)}>
+            {isAdmin && <option value={MAINTENANCE}>Maintenance (admin)</option>}
             {CATEGORIES.map((c) => (
               <optgroup key={c} label={c}>
                 {GUIDES.filter((g) => g.category === c).map((g) => <option key={g.slug} value={g.slug}>{g.title} ({count(g)}/{g.ids.length})</option>)}
@@ -115,6 +125,15 @@ export function SetupTab() {
           </select>
         </label>
         <div className="su-list">
+          {isAdmin && (
+            <div className="su-group">
+              <h3 className="su-group-title">Admin</h3>
+              <button type="button" className={`su-item su-item-mt ${maintenance ? 'on' : ''}`} aria-current={maintenance ? 'page' : undefined} onClick={() => open(MAINTENANCE)}>
+                <span className="su-item-title"><Wrench size={14} />Maintenance</span>
+                <span className="su-item-sub muted">Status, restart, update, users</span>
+              </button>
+            </div>
+          )}
           {CATEGORIES.map((c) => (
             <div key={c} className="su-group">
               <h3 className="su-group-title">{c}</h3>
@@ -122,7 +141,7 @@ export function SetupTab() {
                 const k = count(g);
                 const complete = g.ids.length > 0 && k === g.ids.length;
                 return (
-                  <button key={g.slug} type="button" className={`su-item ${g.slug === guide.slug ? 'on' : ''}`} aria-current={g.slug === guide.slug ? 'page' : undefined} onClick={() => open(g.slug)}>
+                  <button key={g.slug} type="button" className={`su-item ${!maintenance && g.slug === guide.slug ? 'on' : ''}`} aria-current={!maintenance && g.slug === guide.slug ? 'page' : undefined} onClick={() => open(g.slug)}>
                     <span className="su-item-title">{g.title}</span>
                     <span className={`su-item-progress ${complete ? 'complete' : ''}`}>
                       {complete ? <CircleCheck size={14} /> : null}{k}/{g.ids.length}
@@ -136,6 +155,7 @@ export function SetupTab() {
         </div>
       </nav>
 
+      {maintenance ? <MaintenancePanel openGuide={open} /> : (
       <Card
         className="su-guide"
         icon={<BookOpen size={18} />}
@@ -148,6 +168,7 @@ export function SetupTab() {
           <Markdown blocks={guide.blocks} ctx={ctx} />
         </div>
       </Card>
+      )}
     </main>
   );
 }

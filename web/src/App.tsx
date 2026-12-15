@@ -58,6 +58,12 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [layout, setLayout] = useStored<Layout>(LAYOUT_KEY, ['grid', 'single'], 'grid');
   useEffect(() => { history.replaceState(null, '', tab === 'dashboard' ? '#' : `#${tab}`); }, [tab]);
+  // In-page links such as <a href="#monitoring"> switch tabs.
+  useEffect(() => {
+    const onHash = () => setTab(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   return (
     <div className="shell">

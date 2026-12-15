@@ -85,6 +85,13 @@ if ([Environment]::GetEnvironmentVariable('HOME_HQ_HOOK_TOKEN', 'User') -ne $cfg
   Write-Host 'Saved HOME_HQ_HOOK_TOKEN as a user environment variable. Restart Claude Code (and open terminals) to pick it up.'
 }
 
+# --- secret of the Keycloak client the dashboard manages user access with (generated once, never printed) ---
+if (-not $cfg['HOME_HQ_USERS_CLIENT_SECRET']) {
+  Set-EnvValue $envFile 'HOME_HQ_USERS_CLIENT_SECRET' (New-Secret 40)
+  $cfg = Read-EnvFile
+  Write-Host 'Generated HOME_HQ_USERS_CLIENT_SECRET in .env.'
+}
+
 # --- portable Java 21 ---
 $jdk = Get-ChildItem $local -Directory -Filter 'jdk-21*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $jdk) {
@@ -149,6 +156,7 @@ if (Test-Port 8088) {
   $env:KEYCLOAK_INTERNAL_URL = $cfg['KEYCLOAK_PUBLIC_URL']
   # Taken only from .env (an empty value removes the variable, so a GITHUB_TOKEN from your own shell is not used).
   $env:HOME_HQ_HOOK_TOKEN = $cfg['HOME_HQ_HOOK_TOKEN']
+  $env:HOME_HQ_USERS_CLIENT_SECRET = $cfg['HOME_HQ_USERS_CLIENT_SECRET']
   $env:GITHUB_TOKEN = $cfg['GITHUB_TOKEN']
   $env:GITHUB_REPO = $cfg['GITHUB_REPO']
   $env:DEMO_DATA = $cfg['DEMO_DATA']
@@ -173,5 +181,17 @@ do {
   try { $ok = (Invoke-WebRequest "$($cfg['KEYCLOAK_PUBLIC_URL'])/realms/home" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $ok = $false }
 } until ($ok -or (Get-Date) -gt $deadline)
 
-if ($ok) { Write-Host "`nReady: open $($cfg['DASHBOARD_URL'])  (logs in .local\logs)" }
-else { Write-Host "`nKeycloak did not come up in time, see .local\logs\keycloak.log"; exit 1 }
+if (-not $ok) { Write-Host "`nKeycloak did not come up in time, see .local\logs\keycloak.log"; exit 1 }
+
+# --- Keycloak client for Setup > Maintenance > Users: create or repair it when Keycloak refuses the secret ---
+$tokenUrl = "$($cfg['KEYCLOAK_PUBLIC_URL'])/realms/home/protocol/openid-connect/token"
+$form = @{ grant_type = 'client_credentials'; client_id = 'home-hq-users'; client_secret = $cfg['HOME_HQ_USERS_CLIENT_SECRET'] }
+try { $null = Invoke-RestMethod $tokenUrl -Method Post -Body $form -TimeoutSec 10; $usersClient = $true } catch { $usersClient = $false }
+$form = $null
+if (-not $usersClient) {
+  Write-Host 'Setting up the Keycloak client for user management in the dashboard...'
+  & (Join-Path $root 'scripts\setup-users-client.ps1') -Server $cfg['KEYCLOAK_PUBLIC_URL']
+  if ($LASTEXITCODE -ne 0) { Write-Host 'User management in the dashboard stays off; use scripts\create-admin.ps1 instead.' }
+}
+
+Write-Host "`nReady: open $($cfg['DASHBOARD_URL'])  (logs in .local\logs)"
