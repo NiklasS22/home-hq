@@ -53,6 +53,8 @@ export function actionCommand(id, root, { logFile } = {}) {
 const TRANSCRIPT_NOISE = /^(\*{10,}|Windows PowerShell transcript (start|end)|Start time:|End time:|Username:|RunAs User:|Configuration Name:|Machine:|Host Application:|Process ID:|PS\w*Version:|PSEdition:|PSCompatibleVersions:|BuildVersion:|CLRVersion:|WSManStackVersion:|SerializationVersion:|Transcript started, output file is)/;
 
 const UPDATE_STALE_MS = 10 * 60_000;
+/** update.ps1 replaces "Queued" within seconds of starting; still "Queued" after this means it never ran. */
+export const QUEUED_STALE_MS = 60_000;
 const OUTPUT_LINES = 60;
 export const LOGON_TASK = 'Home HQ start';
 
@@ -68,6 +70,19 @@ export class ActionRunner {
 
   get statusFile() { return path.join(this.logsDir, 'maintenance-status.json'); }
   get updateStatusFile() { return path.join(this.logsDir, 'update-status.json'); }
+
+  /** update.ps1's status, with a run that never started or stopped reporting shown as failed. */
+  async updateStatus(now = Date.now()) {
+    const u = await this.readJson(this.updateStatusFile);
+    if (u?.state !== 'running') return u;
+    const age = now - Date.parse(u.startedAt);
+    if (u.message === 'Queued' && age > QUEUED_STALE_MS) {
+      return { ...u, state: 'failed', message: 'update.ps1 did not start (still "Queued" after 60 s). Run it on the PC: '
+        + 'powershell -ExecutionPolicy Bypass -File .\\scripts\\update.ps1, and check .local\\logs\\update.log' };
+    }
+    if (age > UPDATE_STALE_MS) return { ...u, state: 'failed', message: `No progress for 10 minutes (last step: ${u.message}). See .local\\logs\\update.log` };
+    return u;
+  }
 
   async readJson(file) {
     return fs.readFile(file, 'utf8').then((t) => JSON.parse(t.replace(/^﻿/, ''))).catch(() => null);
@@ -90,8 +105,8 @@ export class ActionRunner {
   /** What is running now, from this process or from update.ps1's status file; null when idle. */
   async busy() {
     if (this.current) return this.current;
-    const u = await this.readJson(this.updateStatusFile);
-    if (u?.state === 'running' && Date.now() - Date.parse(u.startedAt) < UPDATE_STALE_MS) {
+    const u = await this.updateStatus();
+    if (u?.state === 'running') {
       const last = await this.readJson(this.statusFile);
       return { id: last?.kind === 'update' ? last.id : 'update', by: last?.kind === 'update' ? last.by : null, startedAt: u.startedAt };
     }
@@ -159,7 +174,7 @@ export class ActionRunner {
     let file = 'maintenance.log';
     if (s.kind === 'update') {
       file = 'update.log';
-      const u = await this.readJson(this.updateStatusFile);
+      const u = await this.updateStatus();
       if (u && u.startedAt >= s.startedAt) Object.assign(out, { state: u.state, message: u.message, finishedAt: u.finishedAt ?? null });
     }
     out.output = await fs.readFile(path.join(this.logsDir, file), 'utf8')
@@ -292,7 +307,7 @@ export function maintenanceRouter({
   r.get('/update', async (_req, res, next) => {
     try {
       const [commit, branch] = await Promise.all([version.git(['rev-parse', '--short', 'HEAD']), version.git(['rev-parse', '--abbrev-ref', 'HEAD'])]);
-      const status = runner ? await runner.readJson(runner.updateStatusFile) : null;
+      const status = runner ? await runner.updateStatus() : null;
       const log = runner
         ? await fs.readFile(path.join(logsDir, 'update.log'), 'utf8')
           .then((t) => t.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim()).slice(-40).map(maskSecrets)).catch(() => [])

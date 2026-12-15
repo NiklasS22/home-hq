@@ -156,6 +156,29 @@ test('update actions are locked through update.ps1\'s status file', async () => 
   assert.ok(!s.last.output.some((l) => l.startsWith('Username:') || l.startsWith('***')), 'transcript header hidden');
 });
 
+test('an update that stays "Queued" for over 60 s shows as failed and frees the lock', async () => {
+  const status = path.join(logsDir, 'update-status.json');
+  const old = new Date(Date.now() - 90_000).toISOString();
+  await fs.writeFile(path.join(logsDir, 'maintenance-status.json'), JSON.stringify({ id: 'update', kind: 'update', by: 'boss', startedAt: old, state: 'running' }));
+  await fs.writeFile(status, JSON.stringify({ state: 'running', message: 'Queued', startedAt: old }));
+
+  const m = await (await call('GET', '/maintenance', 'admin')).json();
+  assert.equal(m.running, null);
+  assert.equal(m.last.state, 'failed');
+  assert.match(m.last.message, /did not start/);
+  const u = await (await call('GET', '/update', 'admin')).json();
+  assert.equal(u.status.state, 'failed');
+
+  // A fresh "Queued" still counts as running.
+  await fs.writeFile(status, JSON.stringify({ state: 'running', message: 'Queued', startedAt: new Date().toISOString() }));
+  assert.equal((await call('POST', '/actions/restart', 'admin')).status, 409);
+  // A run that is past "Queued" is not cut off at 60 s.
+  await fs.writeFile(status, JSON.stringify({ state: 'running', message: 'Building web app', startedAt: old }));
+  assert.equal((await call('POST', '/actions/restart', 'admin')).status, 409);
+
+  await fs.writeFile(status, JSON.stringify({ state: 'done', message: 'ok', startedAt: old, finishedAt: old }));
+});
+
 test('user access: validates input and never changes your own account', async () => {
   assert.equal((await call('POST', `/users/${ME}/access`, 'admin', { level: 'none' })).status, 400);
   assert.equal((await call('POST', '/users/not-a-uuid/access', 'admin', { level: 'user' })).status, 400);
