@@ -48,7 +48,7 @@ Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -Fil
 
 All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
 
-1. **Admin user** – `create-admin.ps1` creates a user in realm `home` with the `admin` role (needed to approve/merge PRs) and the realm-management roles `manage-users`/`view-users`, so the **Manage users** link in the user menu opens the home realm's admin console. To promote the account you already registered: `create-admin.ps1 -Username <name> -PromoteOnly`. Sign out and in again afterwards.
+1. **Admin user** – `create-admin.ps1` creates a user in realm `home` with the `admin` and `user` roles (needed to approve/merge PRs) and the realm-management roles `manage-users`/`view-users`, so the **Manage users** link in the user menu opens the home realm's admin console. To promote the account you already registered: `create-admin.ps1 -Username <name> -PromoteOnly`. Sign out and in again afterwards.
 2. **GitHub** – `setup-github.ps1` asks for the repo (default `NiklasS22/home-hq`) and a token (hidden input), saves `GITHUB_REPO`/`GITHUB_TOKEN` in `.env` and checks read access. It prints a link to create a fine-grained token with the right permissions prefilled (contents, pull requests, issues: write; checks, metadata: read). Select **only the home-hq repository** and an expiry date.
 3. **Claude Code hooks** – `install-claude-hooks.ps1` merges http hooks into `%USERPROFILE%\.claude\settings.json` that post session events to `http://localhost:8088/api/agent-events` with `HOME_HQ_HOOK_TOKEN` (so run `start.ps1` once first). Restart Claude Code afterwards.
 
@@ -73,19 +73,21 @@ docker compose up -d --build
 First start takes about a minute (Keycloak imports the `home` realm). Then:
 
 1. Open http://localhost:8088. You are sent to the Keycloak login page.
-2. Click **Register** to create your account. You land on the dashboard.
-3. Keycloak admin console: http://localhost:8080/admin (user/password from `.env`). Users are under realm **home**.
+2. Click **Register** to create your account. The dashboard says "Waiting for access": a new account has no role yet.
+3. Make it an admin: `powershell -ExecutionPolicy Bypass -File .\scripts\create-admin.ps1 -Username <name> -PromoteOnly` (Windows setup), or in the Keycloak admin console give it the realm roles `user` and `admin`. Sign out and back in.
+4. Keycloak admin console: http://localhost:8080/admin (user/password from `.env`). Users are under realm **home**.
 
 ### Users and registration
 
-- Self-registration is on, so more people can make accounts later. For a home server you may want to turn it off once everyone is set up: Keycloak admin → realm `home` → Realm settings → Login → "User registration".
-- Password policy: at least 10 characters, not equal to the username. Brute-force protection is on.
+- Self-registration is on, but a registered account sees nothing until an admin grants it the realm role `user` (or `admin`): the API answers 403 and the dashboard shows "Waiting for access". Grant it with `scripts\create-admin.ps1 -Username <name> -PromoteOnly -AccessOnly` or in **Manage users** → Users → Role mapping. Once everyone is set up you can turn registration off: Keycloak admin → realm `home` → Realm settings → Login → "User registration".
+- Password policy: at least 10 characters, not equal to the username (or, on new installs, the email). Brute-force protection is on.
 - Password reset by email is off (no mail server). Reset passwords in the admin console.
-- New users get the realm's default role. The `admin` role may approve/reject PRs and sees **Manage users**; grant it with `scripts\create-admin.ps1` (or in the admin console).
+- The `admin` role may approve/reject PRs, pair devices, see logs and restart, and sees **Manage users**; grant it with `scripts\create-admin.ps1` (or in the admin console).
+- Security review and deployment checklist: [docs/security/audit-2026-12.md](docs/security/audit-2026-12.md).
 
 ### Workspace folder
 
-The file inspector shows `WORKSPACE_PATH` from `.env` (default `./workspace`). Point it at your real config folder (for example your Home Assistant config) to edit it from the dashboard. Every logged-in user can edit these files, so only mount what you're comfortable with. The API refuses paths outside the folder (also through symlinks), hidden files and folders such as `.env`, `.git` or `.claude`, binary files and files over 1 MB, and refuses to overwrite a file that changed on disk since you opened it.
+The file inspector shows `WORKSPACE_PATH` from `.env` (default `./workspace`). Point it at your real config folder (for example your Home Assistant config) to edit it from the dashboard. Every user with access (realm role `user` or `admin`) can edit these files, so only mount what you're comfortable with. The API refuses paths outside the folder (also through symlinks), hidden files and folders such as `.env`, `.git` or `.claude`, binary files and files over 1 MB, and refuses to overwrite a file that changed on disk since you opened it.
 
 ### Accessing from other devices
 

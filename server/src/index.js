@@ -1,5 +1,6 @@
 // Home dashboard API.
-// - Verifies Keycloak access tokens on every /api route except /api/config and /api/health.
+// - Verifies Keycloak access tokens on every /api route except /api/config, /api/health and the hook endpoint,
+//   and requires the realm role "user" or "admin" (self-registered accounts have neither until an admin grants one).
 // - Serves dashboard data (agents, reviews, git) from JSON files in DATA_DIR (seeded with mock data).
 // - Exposes a sandboxed, editable file tree rooted at WORKSPACE_DIR.
 // - Monitoring: health checks with a 24 h history for every user; log tails and Keycloak events for admins.
@@ -69,13 +70,18 @@ const jwks = createRemoteJWKSet(
   new URL(`${cfg.keycloakInternalUrl}/realms/${cfg.realm}/protocol/openid-connect/certs`),
 );
 
+const TOKEN_ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'];
+const ACCESS_ROLES = ['user', 'admin'];
+
 async function requireAuth(req, res, next) {
   const header = req.headers.authorization ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'missing token' });
   try {
-    const { payload } = await jwtVerify(token, jwks, { issuer });
+    const { payload } = await jwtVerify(token, jwks, { issuer, algorithms: TOKEN_ALGORITHMS });
     if (payload.azp !== cfg.clientId) return res.status(401).json({ error: 'wrong client' });
+    // ID tokens carry the same azp; they end up in logout URLs (id_token_hint), so only access tokens are accepted.
+    if (payload.typ !== 'Bearer') return res.status(401).json({ error: 'not an access token' });
     req.user = {
       id: payload.sub,
       username: payload.preferred_username,
@@ -87,6 +93,11 @@ async function requireAuth(req, res, next) {
   } catch (err) {
     res.status(401).json({ error: 'invalid token', detail: err.code ?? 'ERR_INVALID_TOKEN' });
   }
+}
+
+function requireAccess(req, res, next) {
+  if (req.user.roles.some((r) => ACCESS_ROLES.includes(r))) return next();
+  res.status(403).json({ error: 'Your account has no access yet. Ask an admin to give it the "user" role.', code: 'no_access' });
 }
 
 function requireRole(role) {
@@ -195,6 +206,15 @@ async function probe(url) {
 }
 
 // ---------- app ----------
+// Scripts only from this origin: an injected <script> or event handler does not run even if markup slips through.
+// Keycloak's origin is needed for keycloak-js token requests.
+const keycloakOrigin = new URL(cfg.keycloakPublicUrl).origin;
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "font-src 'self'",
+  `connect-src 'self' ${keycloakOrigin}`, `frame-src ${keycloakOrigin}`, `form-action 'self' ${keycloakOrigin}`,
+  "frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'",
+].join('; ');
+
 const app = express();
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
@@ -202,7 +222,7 @@ app.use((_req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'same-origin',
-    'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'self'",
+    'Content-Security-Policy': CSP,
   });
   next();
 });
@@ -226,7 +246,7 @@ app.post('/api/agent-events', (req, res) => {
   res.json({}); // empty JSON = "no decision" for Claude Code
 });
 
-app.use('/api', requireAuth);
+app.use('/api', requireAuth, requireAccess);
 
 app.get('/api/me', (req, res) => res.json({ ...req.user, isAdmin: req.user.roles.includes('admin') }));
 
@@ -276,15 +296,19 @@ app.post(
   (req, res, next) => (cfg.demoData ? next() : requireRole('admin')(req, res, next)),
   async (req, res, next) => {
     try {
-      const { decision, comment } = req.body ?? {};
+      const { decision, comment, sha } = req.body ?? {};
       if (!['approved', 'changes_requested', 'rejected', 'pending'].includes(decision)) {
         throw httpError(400, 'decision must be approved, changes_requested, rejected or pending');
       }
       if (!cfg.demoData) {
         if (!githubConfigured()) return res.status(503).json({ error: GITHUB_MISSING });
         if (!/^\d+$/.test(req.params.id)) throw httpError(400, 'not a pull request number');
+        // Merging needs the commit the admin reviewed, so a push after the page loaded is never merged unseen.
+        if (decision === 'approved' && !(typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha))) {
+          throw httpError(400, 'sha of the reviewed head commit is required to approve');
+        }
         try {
-          const item = await githubDecide(Number(req.params.id), decision, comment, req.user.username);
+          const item = await githubDecide(Number(req.params.id), decision, comment, req.user.username, sha);
           console.log(`[reviews] ${req.user.username} set #${req.params.id} to ${decision}`);
           return res.json(item);
         } catch (err) {
@@ -529,7 +553,7 @@ async function readUpdateStatus() {
   if (!updateLogs) return { status: null, log: [] };
   const status = await fs.readFile(path.join(updateLogs, 'update-status.json'), 'utf8').then(JSON.parse).catch(() => null);
   const log = await fs.readFile(path.join(updateLogs, 'update.log'), 'utf8')
-    .then((t) => t.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).slice(-40)).catch(() => []);
+    .then((t) => t.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).slice(-40).map(maskSecrets)).catch(() => []);
   return { status, log };
 }
 

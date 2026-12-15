@@ -28,6 +28,10 @@ export type Proposal = {
   decision: { by: string; at: string; comment: string } | null;
   /** GitHub data only. */
   number?: number; url?: string; draft?: boolean; mergeable?: boolean | null; base?: string;
+  /** Head commit shown in the card; approving merges exactly this commit. */
+  headSha?: string;
+  /** Opened from a fork, i.e. by someone outside the repository. */
+  external?: boolean;
   /** Pending again because of commits newer than the last changes-requested comment. */
   revised?: boolean;
 };
