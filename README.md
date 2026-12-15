@@ -117,6 +117,47 @@ cd server && npm install && npm run dev            # API on :3001 (uses ../works
 cd web && npm install && npm run dev               # UI on :5173, proxies /api
 ```
 
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`, workflow **CI**) runs on every pull request to `main`, every push to `main` and on demand (Actions → CI → Run workflow). Four jobs run in parallel, on the Node version in `.nvmrc`:
+
+| Job | Checks |
+| --- | --- |
+| `server` | `npm ci`, `node --check` on every `server/src/**/*.js`, `npm test` |
+| `web` | `npm ci`, `tsc -p tsconfig.app.json --noEmit`, `npm run build` |
+| `secrets` | fails if `.env`, `.env.*` (except `.env.example`), `.local/` or `server/data/` is tracked; [gitleaks](https://github.com/gitleaks/gitleaks) scan of the whole git history, PR commits included |
+| `powershell` | every tracked `*.ps1` parses with the PowerShell parser and has no PSScriptAnalyzer errors (Windows runner) |
+
+Run the same locally:
+
+```bash
+cd server && npm ci && find src -name '*.js' -exec node --check {} \; && npm test
+cd web && npm ci && npx tsc -p tsconfig.app.json --noEmit && npm run build
+git ls-files -- .env '.env.*' .local server/data     # must print only .env.example
+gitleaks git --redact .                               # if gitleaks is installed
+```
+
+Dependabot (`.github/dependabot.yml`) opens weekly update PRs for `server`, `web` and the GitHub Actions, minor and patch updates grouped, at most 3 open per ecosystem.
+
+### Protect `main` (one-time, in GitHub)
+
+Rulesets need a public repo or GitHub Pro for a private one. Approvals stay at 0: PRs are opened with your own account, and GitHub doesn't let you approve your own PR; the dashboard's Approve is the review.
+
+In the GitHub UI: repo → **Settings** → **Rules** → **Rulesets** → **New ruleset** → **New branch ruleset**:
+
+1. Name `Protect main`, Enforcement status **Active**.
+2. Target branches → **Add target** → **Include default branch**.
+3. Tick **Restrict deletions** and **Block force pushes**.
+4. Tick **Require a pull request before merging** (required approvals: 0).
+5. Tick **Require status checks to pass** → **Add checks** → `server`, `web`, `secrets`, `powershell` (they show up after CI has run once).
+6. **Create**.
+
+Or the same with the GitHub CLI, from the repo root:
+
+```powershell
+gh api --method POST repos/NiklasS22/home-hq/rulesets --input .github/rulesets/main.json
+```
+
 ## Data sources
 
 - `GET /api/agents`: live Claude Code sessions from `POST /api/agent-events` (hooks, Bearer `HOME_HQ_HOOK_TOKEN`).

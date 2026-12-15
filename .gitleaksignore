@@ -1,0 +1,2 @@
+# Reviewed false positives (gitleaks fingerprints). docker-compose.yml:26 is the Keycloak JDBC URL, not a secret.
+3b74b51cfc677721fddd44344d147152ce9f996d:docker-compose.yml:generic-api-key:26
