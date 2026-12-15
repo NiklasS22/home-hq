@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { api, config, keycloak } from './auth';
 import { usePoll } from './usePoll';
-import type { AgentsData, ReviewsData } from './types';
+import type { AgentsData } from './types';
 import { CardSwitcher } from './components/Card';
 import { AgentsCard } from './components/AgentsCard';
 import { ReviewCard } from './components/ReviewCard';
@@ -121,10 +121,7 @@ function LayoutSwitch({ layout, setLayout }: { layout: Layout; setLayout: (l: La
 
 function TopBar({ tab, setTab, layoutSwitch }: { tab: Tab; setTab: (t: Tab) => void; layoutSwitch?: ReactNode }) {
   const agents = usePoll<AgentsData>('/api/agents', 10_000);
-  const reviews = usePoll<ReviewsData>('/api/reviews', 15_000);
-  const active = agents.data?.agents.filter((a) => a.status === 'working').length ?? 0;
-  const blocked = agents.data?.agents.filter((a) => a.status === 'blocked').length ?? 0;
-  const toReview = reviews.data?.proposals.filter((p) => p.status === 'pending').length ?? 0;
+  const waiting = agents.data?.agents.filter((a) => a.status === 'blocked' && !a.ended).length ?? 0;
 
   return (
     <header className="topbar">
@@ -136,12 +133,11 @@ function TopBar({ tab, setTab, layoutSwitch }: { tab: Tab; setTab: (t: Tab) => v
       </nav>
       {layoutSwitch}
       <span className="spacer" />
-      <div className="stats">
-        <span className="stat stat-active"><b>{active}</b> Active</span>
-        <span className="stat"><b>{agents.data?.stats.completed ?? 0}</b> Completed</span>
-        <span className="stat"><b>{toReview}</b> To review</span>
-        <span className="stat stat-attn"><b>{blocked}</b> Attention</span>
-      </div>
+      {waiting > 0 && (
+        <span className="needs-input" role="status" title="Claude Code sessions waiting for your answer (permission prompt or question)">
+          <b>{waiting}</b> Needs input
+        </span>
+      )}
       <span className="live"><span className={`dot ${agents.error ? 'dot-bad' : 'dot-ok'}`} />{agents.error ? 'OFFLINE' : 'LIVE'}</span>
       <button className="btn btn-icon btn-ghost" title="Full screen" onClick={() => toggleFullscreen()}><Maximize size={16} /></button>
       <UserMenu />
