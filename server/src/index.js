@@ -5,20 +5,21 @@
 // - Exposes a sandboxed, editable file tree rooted at WORKSPACE_DIR.
 // - Monitoring: health checks with a 24 h history for every user; log tails and Keycloak events for admins.
 // - Router: optional syslog receiver (logs, admins only) and SNMP poller (uptime, interfaces, throughput).
+// - Maintenance (admins only): status, a fixed allowlist of scripts and Keycloak user access, see maintenance.js.
 import express from 'express';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { execFile, spawn } from 'node:child_process';
-import { promisify } from 'node:util';
 import { AgentTracker } from './agents.js';
 import { Zigbee2MQTT } from './zigbee.js';
 import {
   HealthMonitor, LEVELS, LOG_SOURCES, MAX_LINES, flagFailedLoginBursts, httpCheck, linkTargets, maskSecrets, readLogs, readSecurityEvents,
 } from './monitoring.js';
 import { RouterSnmp, RouterSyslog } from './router.js';
+import { KeycloakAdmin } from './keycloakAdmin.js';
+import { maintenanceRouter } from './maintenance.js';
 import {
   decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured, requestRebase, updateBranch,
 } from './github.js';
@@ -465,7 +466,6 @@ app.put('/api/devices/:ieee', requireRole('admin'), async (req, res, next) => {
 });
 
 // ---------- admin: update and restart (Windows native setup) ----------
-const execFileP = promisify(execFile);
 const restartEnabled = !!cfg.homeRoot && process.platform === 'win32';
 const updateLogs = cfg.homeRoot ? path.join(cfg.homeRoot, '.local', 'logs') : null;
 
@@ -566,45 +566,25 @@ app.get('/api/monitoring/router/log', requireRole('admin'), (req, res) => {
   res.json({ syslog: routerSyslog.status(), lines, matched: matched.length });
 });
 
-async function git(...args) {
-  try { return (await execFileP('git', args, { cwd: cfg.homeRoot ?? here, timeout: 5000, windowsHide: true })).stdout.trim(); }
-  catch { return null; }
-}
-
-async function readUpdateStatus() {
-  if (!updateLogs) return { status: null, log: [] };
-  const status = await fs.readFile(path.join(updateLogs, 'update-status.json'), 'utf8').then(JSON.parse).catch(() => null);
-  const log = await fs.readFile(path.join(updateLogs, 'update.log'), 'utf8')
-    .then((t) => t.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).slice(-40).map(maskSecrets)).catch(() => []);
-  return { status, log };
-}
-
-app.get('/api/admin/update', requireRole('admin'), async (_req, res) => {
-  const [commit, branch, upd] = await Promise.all([git('rev-parse', '--short', 'HEAD'), git('rev-parse', '--abbrev-ref', 'HEAD'), readUpdateStatus()]);
-  res.json({ enabled: restartEnabled, startedAt, commit, branch, ...upd });
+// ---------- admin: maintenance (status, allowlisted scripts, user access) ----------
+const keycloakAdmin = new KeycloakAdmin({
+  baseUrl: cfg.keycloakInternalUrl, realm: cfg.realm, clientSecret: process.env.HOME_HQ_USERS_CLIENT_SECRET ?? '',
 });
-
-app.post('/api/admin/restart', requireRole('admin'), async (req, res) => {
-  if (!restartEnabled) {
-    return res.status(501).json({ error: 'Restart from the dashboard only works when Home HQ runs on Windows via start.ps1.' });
-  }
-  const { status } = await readUpdateStatus();
-  if (status?.state === 'running' && Date.now() - Date.parse(status.startedAt) < 10 * 60_000) {
-    return res.status(409).json({ error: 'An update is already running.' });
-  }
-  const pull = req.body?.pull !== false;
-  const script = path.join(cfg.homeRoot, 'scripts', 'update.ps1');
-  await fs.mkdir(updateLogs, { recursive: true });
-  await fs.writeFile(path.join(updateLogs, 'update-status.json'),
-    JSON.stringify({ state: 'running', message: 'Queued', startedAt: new Date().toISOString() }));
-  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...(pull ? [] : ['-NoPull'])];
-  // Detached so it survives this process being stopped by the script.
-  const child = spawn('powershell.exe', args, { cwd: cfg.homeRoot, detached: true, stdio: 'ignore', windowsHide: true });
-  child.on('error', (e) => console.error('[update] could not start update.ps1:', e.message));
-  child.unref();
-  console.log(`[update] ${req.user.username} started update and restart (pull: ${pull})`);
-  res.status(202).json({ started: true, pull });
+const maintenance = maintenanceRouter({
+  enabled: restartEnabled, root: cfg.homeRoot, logsDir: updateLogs, requireRole, startedAt, keycloak: keycloakAdmin,
+  services: () => {
+    const ids = new Set(['api', 'keycloak', 'zigbee2mqtt', 'router', 'wan']);
+    const snmp = routerSnmp.status();
+    const syslog = routerSyslog.status();
+    return {
+      checks: health.snapshot().services.filter((s) => ids.has(s.id)).map(({ history, ...s }) => s),
+      zigbee: { configured: zigbee.configured },
+      syslog: { configured: syslog.configured, listening: syslog.listening, error: syslog.error, port: syslog.port, lastPacketAt: syslog.lastPacketAt },
+      snmp: { configured: snmp.configured, error: snmp.error, lastOkAt: snmp.lastOkAt },
+    };
+  },
 });
+app.use('/api/admin', maintenance);
 
 // Optional: serve the built web app (web/dist) from this process, for running without Docker/nginx.
 if (process.env.STATIC_DIR) {
