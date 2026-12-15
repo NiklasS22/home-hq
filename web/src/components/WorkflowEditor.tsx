@@ -3,20 +3,18 @@ import { Background, BaseEdge, getBezierPath, type EdgeProps, Handle, MarkerType
   useReactFlow, useViewport, type Node, type NodeProps, type Connection } from '@xyflow/react';
 import { Bot, GitFork, Hand, Zap, Play, Expand, Shrink, X, Trash2, Undo2, Redo2, Copy, Plus, Download, Upload } from 'lucide-react';
 import '@xyflow/react/dist/style.css';
-import { connect, initialFlow, parseFlow, type Flow, type FlowNode } from './workflowModel';
+import { connect, initialFlow, parseFlow, paths, type Flow, type FlowNode } from './workflowModel';
 import { WorkflowInspector } from './WorkflowInspector';
 import './WorkflowEditor.css';
 
 const icons = { agent: Bot, gate: Hand, branch: GitFork, action: Play, trigger: Zap };
 const kinds = Object.keys(icons) as FlowNode['kind'][];
-const paths = (n: FlowNode) => n.kind === 'branch' ? [n.config.yes || 'Yes', n.config.no || 'No']
-  : n.kind === 'gate' ? ['Approve', 'Revise'] : ['Next', 'Error'];
 
 function Step({ data }: NodeProps<Node<FlowNode>>) {
   const Icon = icons[data.kind];
   return <div className={'wf-step wf-' + data.kind}>
     <Handle type="target" position={Position.Left} />
-    <span><Icon size={15}/>{data.kind}</span>
+    <span><Icon size={15}/>{data.kind === 'gate' ? 'Owner approval' : data.kind}</span>
     <strong title={data.title}>{data.title || 'Untitled'}</strong>
     <div>{paths(data).map((text, i) => <small key={i} title={text}>{text}</small>)}</div>
     {paths(data).map((text, i) => <Handle key={i} type="source" id={String(i)}
@@ -39,7 +37,7 @@ function Route(props: EdgeProps) {
     labelY = lane;
   }
   return <BaseEdge path={path} markerEnd={markerEnd} style={style} interactionWidth={24}
-    label={Math.abs(tx-x) > 125 ? props.label : undefined} labelX={labelX} labelY={labelY}
+    label={Math.abs(tx-x) > 125 || props.selected ? props.label : undefined} labelX={labelX} labelY={labelY}
     labelStyle={props.labelStyle} labelBgStyle={props.labelBgStyle}/>;
 }
 const edgeTypes = { route: Route };
@@ -57,10 +55,11 @@ function Zoom() {
   </div>;
 }
 function load(key: string) {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(key);
+    raw = localStorage.getItem(key);
     return { flow: raw === null ? initialFlow() : parseFlow(raw), raw, error: false };
-  } catch { return { flow: initialFlow(), raw: null, error: true }; }
+  } catch { return { flow: initialFlow(), raw, error: true }; }
 }
 
 function Canvas({ storageKey }: { storageKey: string }) {
@@ -75,6 +74,7 @@ function Canvas({ storageKey }: { storageKey: string }) {
   const [notice, notify] = useState('');
   const [saved, status] = useState(start.error ? 'Cannot load draft · export changes' : 'Local draft');
   const raw = useRef(start.raw);
+  const recovering = useRef(start.error);
   const canvas = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLElement>(null);
   const upload = useRef<HTMLInputElement>(null);
@@ -106,7 +106,7 @@ function Canvas({ storageKey }: { storageKey: string }) {
 
   function save(next: Flow) {
     setFlow(next);
-    if (start.error) return;
+    if (recovering.current) return;
     try {
       if (localStorage.getItem(storageKey) !== raw.current) {
         status('Changed in another tab · export before reloading');
@@ -168,11 +168,13 @@ function Canvas({ storageKey }: { storageKey: string }) {
   }
   async function restore(file: File) {
     try {
-      if (file.size > 2000000) throw Error();
+      if (file.size > 16000000) throw Error();
       const next = parseFlow(await file.text());
+      if (recovering.current && !window.confirm('Replace the unreadable local draft with this import?')) return;
+      recovering.current = false;
       commit(next); focus();
       requestAnimationFrame(() => api.fitView({ padding: .21 }));
-    } catch { notify('Invalid workflow or file over 2 MB. Draft unchanged.'); }
+    } catch { notify('Invalid workflow or file over 16 MB. Draft unchanged.'); }
   }
 
   const nodes = useMemo(() => view.nodes.map(n => ({
@@ -184,7 +186,8 @@ function Canvas({ storageKey }: { storageKey: string }) {
     const color = selection === e.id ? 'var(--text)' : e.port ? 'var(--warn)' : 'var(--accent)';
     return { id: e.id, source: e.from, target: e.to, sourceHandle: String(e.port),
       selected: selection === e.id, type: 'route', interactionWidth: 24,
-      label: e.port || ['gate','branch'].includes(n.kind) ? paths(n)[e.port].slice(0, 24) : '',
+      label: e.port || ['gate','branch'].includes(n.kind) || n.config.routing === 'Decision' || n.config.primaryLabel
+        ? paths(n)[e.port].slice(0, 24) : '',
       labelStyle: { fill: color, fontSize: 12 }, labelBgStyle: { fill: 'var(--bg)' },
       style: { stroke: color, strokeWidth: selection === e.id ? 4 : 2, strokeDasharray: e.port ? '6 4' : undefined },
       markerEnd: { type: MarkerType.ArrowClosed, color } };

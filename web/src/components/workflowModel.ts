@@ -10,6 +10,34 @@ export type FlowNode = {
 export type FlowEdge = { id: string; from: string; to: string; port: 0 | 1 };
 export type Flow = { nodes: FlowNode[]; edges: FlowEdge[] };
 
+// Design-time choices, not a claim that the runner has access to a model.
+export function modelsFor(provider: string): string[] {
+  if (provider === 'Claude Code') return ['Sonnet', 'Opus', 'Haiku'];
+  if (provider === 'Codex') return [
+    'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol',
+    'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-luna',
+  ];
+  return [];
+}
+
+export function editSetting(config: FlowNode['config'], key: string, value: string) {
+  const next = { ...config, [key]: value };
+  if (key === 'provider' && value !== config.provider) next.model = '';
+  return next;
+}
+
+export function paths(n: FlowNode): [string, string] {
+  const c = n.config;
+  if (n.kind === 'branch') return [c.yes?.trim() || 'Yes', c.no?.trim() || 'No'];
+  if (n.kind === 'gate') return ['Approve', 'Revise'];
+  if (n.kind === 'agent') {
+    const decision = c.routing === 'Decision';
+    return [c.primaryLabel?.trim() || (decision ? 'Yes' : 'Next'),
+      c.secondaryLabel?.trim() || (decision ? 'No' : 'Error')];
+  }
+  return ['Next', 'Error'];
+}
+
 export function initialFlow(): Flow {
   const nodes: FlowNode[] = [];
   const edges: FlowEdge[] = [];
@@ -90,12 +118,13 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function identifier(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 }
 
 function isNode(node: unknown): node is FlowNode {
   return record(node) && identifier(node.id) && typeof node.title === 'string'
-    && Number.isFinite(node.x) && Number.isFinite(node.y)
+    && typeof node.x === 'number' && Math.abs(node.x) <= 1000000
+    && typeof node.y === 'number' && Math.abs(node.y) <= 1000000
     && typeof node.kind === 'string' && ['trigger', 'agent', 'action', 'branch', 'gate'].includes(node.kind)
     && record(node.config) && Object.values(node.config).every(value => typeof value === 'string');
 }

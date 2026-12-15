@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { connect, initialFlow, parseFlow } from './workflowModel.ts';
+import { connect, initialFlow, parseFlow, editSetting, modelsFor, paths } from './workflowModel.ts';
 
 const parse = data => parseFlow(JSON.stringify(data));
 const step = (id, kind = 'action') => ({ id, kind, title: id, x: -10, y: 1.5, config: {} });
@@ -29,12 +29,32 @@ test('rejects malformed JSON and invalid canvas shapes', () => {
 });
 
 test('rejects malformed and duplicate steps', () => {
-  for (const patch of [{ id: ' ' }, { title: 2 }, { kind: 'script' }, { x: null }, { y: '0' },
+  for (const patch of [{ id: ' ' }, { id: 'a"b' }, { x: 1e99 }, { title: 2 }, { kind: 'script' }, { x: null }, { y: '0' },
     { config: null }, { config: [] }, { config: { role: {} } }, { config: { n: 1 } }]) {
     assert.throws(() => parse({ nodes: [{ ...step('a'), ...patch }], edges: [] }));
   }
   assert.throws(() => parseFlow(JSON.stringify(graph).replace('-10', '1e500')));
   assert.throws(() => parse({ nodes: [step('a'), step('a')], edges: [] }), /Duplicate/);
+});
+
+test('model presets depend on provider and switching clears only the incompatible selection', () => {
+  const original = { provider: 'Claude Code', model: 'Sonnet', prompt: 'Review' };
+  assert.ok(modelsFor(original.provider).includes('Sonnet'));
+  assert.deepEqual(modelsFor(''), []);
+  const next = editSetting(original, 'provider', 'Codex');
+  assert.deepEqual(next, { provider: 'Codex', model: '', prompt: 'Review' });
+  assert.ok(modelsFor(next.provider).length && !modelsFor(next.provider).includes('Sonnet'));
+  assert.equal(editSetting(original, 'prompt', 'Plan').model, 'Sonnet');
+});
+
+test('named outcomes keep their ports and cannot relabel a human gate', () => {
+  const node = step('reviewer', 'agent');
+  assert.deepEqual(paths(node), ['Next', 'Error']);
+  node.config = { routing: 'Decision', primaryLabel: 'Proceed', secondaryLabel: 'Clarify' };
+  assert.deepEqual(paths(node), ['Proceed', 'Clarify']);
+  assert.deepEqual(paths({ ...node, kind: 'gate' }), ['Approve', 'Revise']);
+  const flow = connect({ nodes: [node, step('b')], edges: [] }, { ...edge, from: node.id, port: 1 });
+  assert.deepEqual(parse(flow), flow);
 });
 
 test('supports fan-out, separate ports and feedback without mutating input', () => {

@@ -62,3 +62,34 @@ test('invalid import preserves the draft', async ({ page }) => {
   await expect(page.locator('.wf-bar [role=status]')).toContainText('Draft unchanged');
   await expect(page.locator('.wf-step')).toHaveCount(12);
 });
+
+test('switch provider, name outcomes and reload without losing the handoff', async ({ page }) => {
+  const step = page.getByText('Refine ticket', { exact: true });
+  await step.click();
+  const model = page.getByRole('combobox', { name: 'Model' });
+  await expect(model).toHaveValue('Sonnet');
+  await page.getByLabel('Provider', { exact: true }).selectOption('Codex');
+  await expect(model).toHaveValue('');
+  await expect(model.locator('option')).not.toContainText(['Sonnet']);
+  await model.selectOption('gpt-6.3-astra');
+  await page.getByLabel('Output mode').selectOption('Decision');
+  await page.getByLabel('Second output').fill('Clarify');
+  await page.getByLabel('Decision question').fill('Is the scope complete?');
+  await page.reload();
+  await step.click();
+  await expect(model).toHaveValue('gpt-6.3-astra');
+  await expect(page.getByLabel('Second output')).toHaveValue('Clarify');
+  await expect(page.getByLabel('Expected handoff')).toHaveValue(/refined ticket/);
+  await page.getByText('Approve scope', { exact: true }).click();
+  await expect(page.getByText('Product owner only')).toBeVisible();
+});
+
+test('deleting a single arrow keeps both nodes and supports undo', async ({ page }) => {
+  const edge = page.locator('.react-flow__edge[data-id="idea-refine"] .react-flow__edge-interaction');
+  await edge.click();
+  await page.getByTitle('Delete selected').click();
+  await expect(edge).toHaveCount(0);
+  await expect(page.locator('.wf-step')).toHaveCount(12);
+  await page.getByTitle('Undo', { exact: true }).click();
+  await expect(edge).toHaveCount(1);
+});
