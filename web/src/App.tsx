@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Building2, ClipboardCheck, FileCode2, GitBranch, House, KeyRound, LayoutGrid, LogOut, Maximize, Square, UserPlus,
 } from 'lucide-react';
@@ -18,8 +18,10 @@ import { DevicesTab } from './components/DevicesTab';
 import { SetupTab } from './components/SetupTab';
 import { RestartButton } from './components/RestartButton';
 
+const WorkflowEditor = lazy(() => import('./components/WorkflowEditor'));
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'workflows', label: 'Workflows' },
   { id: 'monitoring', label: 'Monitoring' },
   { id: 'devices', label: 'Devices' },
   { id: 'control', label: 'Control' },
@@ -70,6 +72,7 @@ export default function App() {
     <div className="shell">
       <TopBar tab={tab} setTab={setTab} layoutSwitch={tab === 'dashboard' && <LayoutSwitch layout={layout} setLayout={setLayout} />} />
       {tab === 'dashboard' && <Dashboard layout={layout} />}
+      {tab === 'workflows' && <Suspense fallback={<div>Loading workflows…</div>}><WorkflowEditor storageKey={'home-hq.workflow.v1.' + keycloak().subject} /></Suspense>}
       {tab === 'monitoring' && <MonitoringTab />}
       {tab === 'devices' && <DevicesTab />}
       {tab === 'control' && <ControlTab />}
