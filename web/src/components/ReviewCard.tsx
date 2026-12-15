@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
   AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardCheck, Copy, ExternalLink, GitBranch, GitMerge,
-  GitPullRequest, GitPullRequestClosed, MessageSquareDiff, Pause, Play, RotateCcw, ShieldAlert, X,
+  GitPullRequest, GitPullRequestClosed, GitPullRequestArrow, MessageSquareDiff, Pause, Play, RotateCcw, ShieldAlert, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
 import { api } from '../auth';
-import type { Proposal, ReviewsData } from '../types';
+import type { MergeState, Proposal, ReviewsData } from '../types';
 import './ReviewCard.css';
 
 /**
@@ -30,7 +30,20 @@ type LiveProposal = Proposal & { base?: string };
 const NO_RIGHTS = 'Only admins can decide';
 
 const POLL_MS = 15_000;
+/** Poll again soon while the server refreshes in the background. */
+const UPDATING_MS = 2_500;
 const AUTO_MS = 8_000;
+
+const MERGE_STATE: Record<MergeState, { label: string; chip: string; title: string } | null> = {
+  clean: null,
+  draft: null,
+  behind: { label: 'Behind main', chip: 'chip-warn', title: 'The base branch has newer commits; no conflicts' },
+  dirty: { label: 'Conflicts', chip: 'chip-bad', title: 'Conflicts with the base branch: GitHub cannot merge this' },
+  blocked: { label: 'Blocked', chip: 'chip-warn', title: 'Branch protection blocks merging (required checks or reviews)' },
+  unstable: { label: 'Checks failing', chip: 'chip-warn', title: 'Mergeable, but some checks did not pass' },
+  unknown: { label: 'Checking…', chip: '', title: 'GitHub is still computing whether this can be merged' },
+};
+type Action = 'update_branch' | 'request_rebase';
 
 const STATUS: Record<Decision, { label: string; chip: string }> = {
   pending: { label: 'Pending', chip: 'chip-warn' },
@@ -49,7 +62,13 @@ const RECENT_MAX = 20;
 const lastActivity = (p: Proposal) => Math.max(Date.parse(p.created) || 0, p.decision ? Date.parse(p.decision.at) || 0 : 0);
 
 export function ReviewCard() {
-  const { data, setData, error } = usePoll<ReviewsData>('/api/reviews', POLL_MS);
+  const { data, setData, error, reload } = usePoll<ReviewsData>('/api/reviews', POLL_MS);
+  const updating = Boolean(data?.updating);
+  useEffect(() => {
+    if (!updating) return;
+    const t = window.setTimeout(reload, UPDATING_MS);
+    return () => window.clearTimeout(t);
+  }, [updating, data, reload]);
   const [filter, setFilterState] = useState<Filter>(() => {
     try {
       const f = localStorage.getItem(FILTER_KEY);
@@ -115,12 +134,12 @@ export function ReviewCard() {
     if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
   };
 
-  const decide = async (p: Proposal, decision: Decision, comment?: string) => {
+  const send = async (p: Proposal, path: string, body: object) => {
     setBusy(true);
     try {
-      const updated = await api<Proposal>(`/api/reviews/${encodeURIComponent(p.id)}/decision`, {
+      const updated = await api<Proposal>(`/api/reviews/${encodeURIComponent(p.id)}/${path}`, {
         method: 'POST',
-        body: JSON.stringify({ decision, ...(comment ? { comment } : {}), ...(p.headSha ? { sha: p.headSha } : {}) }),
+        body: JSON.stringify({ ...body, ...(p.headSha ? { sha: p.headSha } : {}) }),
       });
       setData((d) => d && { ...d, proposals: d.proposals.map((x) => (x.id === updated.id ? updated : x)) });
       setTouched((s) => new Set(s).add(updated.id));
@@ -129,13 +148,23 @@ export function ReviewCard() {
       setBusy(false);
     }
   };
+  const decide = (p: Proposal, decision: Decision, comment?: string) =>
+    send(p, 'decision', { decision, ...(comment ? { comment } : {}) });
+  const act = (p: Proposal, action: Action) => send(p, 'action', { action });
 
   const header = {
     icon: <ClipboardCheck size={20} />,
     title: 'Feature review',
-    meta: data
-      ? `${live && data.repo ? `${data.repo} · ` : ''}${pendingCount} pending${openCount > pendingCount ? ` · ${openCount - pendingCount} need changes` : ''}`
-      : undefined,
+    meta: data ? (
+      <>
+        {`${live && data.repo ? `${data.repo} · ` : ''}${pendingCount} pending${openCount > pendingCount ? ` · ${openCount - pendingCount} need changes` : ''}`}
+        {updating && (
+          <span className="rv-updating" title="Showing the last result while it refreshes from GitHub">
+            {' · '}<span className="rv-spin" aria-hidden /> updating…
+          </span>
+        )}
+      </>
+    ) : undefined,
     mock: data?.source === 'demo',
     actions: (
       <div className="rv-filter" role="group" aria-label="Filter proposals">
@@ -185,6 +214,7 @@ export function ReviewCard() {
               live={live}
               canDecide={canDecide}
               onDecide={decide}
+              onAction={act}
               onComposing={setComposing}
             />
             <button
@@ -368,9 +398,10 @@ function Slide(props: {
   live: boolean;
   canDecide: boolean;
   onDecide: (p: Proposal, decision: Decision, comment?: string) => Promise<void>;
+  onAction: (p: Proposal, action: Action) => Promise<void>;
   onComposing: (on: boolean) => void;
 }) {
-  const { p, position, busy, live, canDecide, onDecide, onComposing } = props;
+  const { p, position, busy, live, canDecide, onDecide, onAction, onComposing } = props;
   const [compose, setCompose] = useState<null | 'changes_requested' | 'rejected'>(null);
   const [confirmMerge, setConfirmMerge] = useState(false);
   const [comment, setComment] = useState('');
@@ -383,6 +414,18 @@ function Slide(props: {
     onComposing(compose !== null || confirmMerge);
     return () => onComposing(false);
   }, [compose, confirmMerge, onComposing]);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  const runAction = async (action: Action) => {
+    setErr(null);
+    setNotice(null);
+    try {
+      await onAction(p, action);
+      if (action === 'update_branch') setNotice('Branch update started. The new commit shows up in a few seconds.');
+    } catch (e) {
+      setErr((e as Error).message || 'Could not run the action');
+    }
+  };
 
   const run = async (decision: Decision, text?: string) => {
     setErr(null);
@@ -414,6 +457,11 @@ function Slide(props: {
   const canUndo = !(live && p.status === 'approved');
   const undoLabel = live && p.status === 'rejected' ? 'Reopen' : 'Undo';
   const approve = () => (live ? setConfirmMerge(true) : run('approved'));
+  const ms = live && p.mergeState ? MERGE_STATE[p.mergeState] : null;
+  const conflicts = p.mergeState === 'dirty' || p.mergeable === false;
+  const approveTitle = lockTitle ?? (conflicts ? 'Has conflicts with the base branch: resolve them before approving' : undefined);
+  const showUpdate = live && canDecide && p.mergeState === 'behind' && !p.external;
+  const showResolve = live && canDecide && conflicts;
 
   return (
     <article className="rv-slide" aria-roledescription="slide" aria-label={`${p.title}, ${position}`}>
@@ -422,6 +470,13 @@ function Slide(props: {
         <h3 className="rv-title" title={p.title}>{p.title}</h3>
         {p.draft && <span className="chip" title="Draft pull request: still being built">Draft</span>}
         <span className={`chip ${st.chip}`}>{st.label}</span>
+        {ms && (
+          <span className={`chip ${ms.chip}`} title={ms.title}>
+            {p.mergeState === 'dirty' && <AlertTriangle size={11} />}
+            {p.mergeState === 'unknown' && <span className="rv-spin" />}
+            {ms.label}
+          </span>
+        )}
         {p.revised && (
           <span className="chip chip-info" title="New commits were pushed after changes were requested">
             <RotateCcw size={11} /> Updated
@@ -559,9 +614,9 @@ function Slide(props: {
               <span>
                 <GitMerge size={14} /> Squash-merge <b>#{p.number}</b> into <span className="mono">{p.base ?? 'main'}</span>?
               </span>
-              {p.mergeable === false && <span className="rv-conflict"><AlertTriangle size={12} /> Has conflicts</span>}
+              {conflicts && <span className="rv-conflict"><AlertTriangle size={12} /> Has conflicts</span>}
               <div className="rv-actions">
-                <button type="button" className="btn btn-solid" disabled={locked} autoFocus onClick={() => run('approved')}>
+                <button type="button" className="btn btn-solid" disabled={locked || conflicts} autoFocus onClick={() => run('approved')} title={approveTitle}>
                   {busy ? 'Merging…' : 'Merge'}
                 </button>
                 <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmMerge(false)}>Cancel</button>
@@ -569,7 +624,7 @@ function Slide(props: {
             </div>
           ) : (
             <div className="rv-actions" title={lockTitle}>
-              <button type="button" className="btn btn-solid" disabled={locked} onClick={approve} title={lockTitle}>
+              <button type="button" className="btn btn-solid" disabled={locked || conflicts} onClick={approve} title={approveTitle}>
                 <Check size={14} /> Approve
               </button>
               <button type="button" className="btn" disabled={locked} onClick={() => setCompose('changes_requested')} title={lockTitle}>
@@ -578,7 +633,35 @@ function Slide(props: {
               <button type="button" className="btn btn-danger" disabled={locked} onClick={() => setCompose('rejected')} title={lockTitle}>
                 <X size={14} /> Reject
               </button>
-              {p.mergeable === false && (
+              {showUpdate && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => runAction('update_branch')}
+                  title={`Merge ${p.base ?? 'main'} into ${p.branch} on GitHub. The new commit needs a fresh review.`}
+                >
+                  <GitPullRequestArrow size={14} /> Update branch
+                </button>
+              )}
+              {showResolve && (
+                p.needsRebase && p.status === 'changes_requested' ? (
+                  <span className="rv-conflict" title="The agent was asked to merge or rebase and resolve the conflicts">
+                    <AlertTriangle size={12} /> Rebase requested
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => runAction('request_rebase')}
+                    title="Request changes with a standard comment and the needs-rebase label: merge or rebase onto main and resolve the conflicts"
+                  >
+                    <AlertTriangle size={14} /> Resolve conflicts
+                  </button>
+                )
+              )}
+              {conflicts && !showResolve && (
                 <span className="rv-conflict" title="GitHub cannot merge this pull request automatically">
                   <AlertTriangle size={12} /> Has conflicts
                 </span>
@@ -589,6 +672,7 @@ function Slide(props: {
         )
       )}
 
+      {notice && !err && <div className="rv-hint" role="status">{notice}</div>}
       {err && <div className="rv-error" role="alert">{err}</div>}
     </article>
   );
