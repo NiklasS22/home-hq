@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import type { FocusEvent, MouseEvent } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { FocusEvent, MouseEvent, RefObject } from 'react';
 import { Building2, LayoutGrid, List } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
@@ -37,7 +37,7 @@ function look(a: Agent) {
   };
 }
 
-const STATUS_LABEL: Record<Agent['status'], string> = { working: 'Working', idle: 'Idle', blocked: 'Blocked' };
+const STATUS_LABEL: Record<Agent['status'], string> = { working: 'Working', idle: 'Idle', blocked: 'Needs input' };
 const STATUS_DOT: Record<Agent['status'], string> = { working: 'dot-ok', idle: '', blocked: 'dot-bad' };
 const pct = (p: number) => `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%`;
 const hasProgress = (a: Agent): a is Agent & { progress: number } => typeof a.progress === 'number';
@@ -47,6 +47,34 @@ const doing = (a: Agent) => a.activity || a.task;
 const statusText = (a: Agent) => (a.ended ? 'Ended' : STATUS_LABEL[a.status]);
 const ariaLabel = (a: Agent) =>
   `${isSub(a) ? 'Subagent ' : ''}${a.name}: ${statusText(a)}, ${doing(a)} (${a.feature}${hasProgress(a) ? `, ${pct(a.progress)}` : ''})`;
+
+/* ---------------------------------------------------------------- order */
+
+/** Working first, then waiting for input, then idle; ended sessions last. */
+const rank = (a: Agent) => (a.ended ? 3 : a.status === 'working' ? 0 : a.status === 'blocked' ? 1 : 2);
+
+/** Seconds since the last activity: `lastEventAt` for live data, else parsed from `updated` ("40s", "2m"). */
+function age(a: Agent, now: number): number {
+  if (typeof a.lastEventAt === 'number') return (now - a.lastEventAt) / 1000;
+  const m = /^(\d+)\s*([smh])/.exec(a.updated);
+  return m ? Number(m[1]) * (m[2] === 'h' ? 3600 : m[2] === 'm' ? 60 : 1) : Infinity;
+}
+
+const byOrder = (now: number) => (x: Agent, y: Agent) =>
+  rank(x) - rank(y) || age(x, now) - age(y, now) || x.name.localeCompare(y.name);
+
+/** Display order for both views: sorted top-level agents, each followed by its own subagents. */
+function orderAgents(agents: Agent[], now: number): Agent[] {
+  const ids = new Set(agents.map((a) => a.id));
+  const cmp = byOrder(now);
+  const kids = new Map<string, Agent[]>();
+  const top: Agent[] = [];
+  for (const a of agents) {
+    if (isSub(a) && a.parent && ids.has(a.parent)) kids.set(a.parent, [...(kids.get(a.parent) ?? []), a]);
+    else top.push(a);
+  }
+  return top.sort(cmp).flatMap((a) => [a, ...(kids.get(a.id) ?? []).sort(cmp)]);
+}
 
 /** Progress bar, or an indeterminate activity line when progress is unknown (live sessions). */
 function Progress({ agent }: { agent: Agent }) {
@@ -64,24 +92,30 @@ function Progress({ agent }: { agent: Agent }) {
 
 /* ------------------------------------------------------------- room drawing */
 
-const VW = 96; // room viewBox width (1 unit = 1 "pixel")
-const VH = 56;
+const VW = 96; // minimum room viewBox width (1 unit = 1 "pixel")
+const VH = 56; // room viewBox height with up to two desk rows
 const PER_ROW = 3;
+const ROW_H = 17;
 const BLEED = 80; // wall/floor drawn past the viewBox so letterboxing never shows
 
-/** Placement of each desk unit (20x16 local units) for `n` agents: one big row, or two smaller rows. */
-function deskSlots(n: number): { x: number; y: number; s: number }[] {
-  const rows = Math.max(1, Math.ceil(n / PER_ROW));
-  const s = rows === 1 ? 1.25 : 1;
-  const slot = rows === 1 ? 31 : 32;
-  const ys = rows === 1 ? [24] : [20, 37];
-  const out: { x: number; y: number; s: number }[] = [];
-  for (let r = 0; r < Math.min(rows, 2); r++) {
-    const count = Math.min(PER_ROW, n - r * PER_ROW);
-    const start = (VW - (count - 1) * slot - 20 * s) / 2;
-    for (let i = 0; i < count; i++) out.push({ x: start + i * slot, y: ys[r], s });
+type Geo = { vw: number; vh: number; oneRow: boolean; slots: { x: number; y: number; s: number }[] };
+
+/** Room size and desk placement (20x16 local units each) for `n` desks: one big row, or a grid that widens and deepens. */
+function roomGeo(n: number): Geo {
+  if (n <= PER_ROW) {
+    const start = (VW - (n - 1) * 31 - 25) / 2;
+    return { vw: VW, vh: VH, oneRow: true, slots: Array.from({ length: n }, (_, i) => ({ x: start + i * 31, y: 24, s: 1.25 })) };
   }
-  return out;
+  const perRow = Math.min(8, Math.max(PER_ROW, Math.ceil(Math.sqrt(n * 1.6))));
+  const rows = Math.ceil(n / perRow);
+  const vw = Math.max(VW, (perRow - 1) * 32 + 32);
+  const slots: Geo['slots'] = [];
+  for (let r = 0; r < rows; r++) {
+    const count = Math.min(perRow, n - r * perRow);
+    const start = (vw - (count - 1) * 32 - 20) / 2;
+    for (let i = 0; i < count; i++) slots.push({ x: start + i * 32, y: 20 + r * ROW_H, s: 1 });
+  }
+  return { vw, vh: Math.max(VH, 22 + rows * ROW_H), oneRow: false, slots };
 }
 
 function Plant({ x, y }: { x: number; y: number }) {
@@ -182,6 +216,7 @@ function Visitor({ agent, active }: { agent: Agent; active: boolean }) {
   );
 }
 
+/** Subagents drawn next to their parent's desk; any further ones get a desk of their own. */
 const MAX_VISITORS = 3;
 const VISITOR_X = [0, 14, 7]; // sides first so the session's own character stays visible
 const VISITOR_SCALE = 0.85;
@@ -206,12 +241,12 @@ function RoomScene({ room, desks, visitors, active, onHover }: {
   room: Room; desks: Agent[]; visitors: Map<string, Agent[]>; active: string | null; onHover: Hover;
 }) {
   const t = THEMES[room.theme] ?? THEMES.teal;
-  const shown = desks.slice(0, PER_ROW * 2);
-  const slots = deskSlots(shown.length);
-  const oneRow = shown.length <= PER_ROW;
+  const { vw, vh, oneRow, slots } = roomGeo(desks.length);
+  const wx = Math.round(vw / 2 - 8); // window
+  const sx = vw - 30; // shelf and clock
   const pid = `ag-floor-${hash(room.id)}`;
   return (
-    <svg className="ag-svg" viewBox={`0 0 ${VW} ${VH}`} preserveAspectRatio="xMidYMid meet" shapeRendering="crispEdges">
+    <svg className="ag-svg" viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="xMidYMid meet" shapeRendering="crispEdges">
       <defs>
         <pattern id={pid} width={8} height={8} patternUnits="userSpaceOnUse">
           <rect width={8} height={8} fill={t.floorA} />
@@ -220,40 +255,39 @@ function RoomScene({ room, desks, visitors, active, onHover }: {
         </pattern>
       </defs>
       {/* wall */}
-      <rect x={-BLEED} y={-BLEED} width={VW + 2 * BLEED} height={18 + BLEED} fill={t.wall} />
-      <rect x={-BLEED} y={16} width={VW + 2 * BLEED} height={2} fill={t.trim} />
-      <rect x={-BLEED} y={15} width={VW + 2 * BLEED} height={1} fill={t.accent} opacity={0.35} />
+      <rect x={-BLEED} y={-BLEED} width={vw + 2 * BLEED} height={18 + BLEED} fill={t.wall} />
+      <rect x={-BLEED} y={16} width={vw + 2 * BLEED} height={2} fill={t.trim} />
+      <rect x={-BLEED} y={15} width={vw + 2 * BLEED} height={1} fill={t.accent} opacity={0.35} />
       {/* window */}
-      <rect x={40} y={3} width={16} height={10} fill="#1e293b" />
-      <rect x={41} y={4} width={14} height={8} fill="#0c2340" />
-      <rect x={43} y={5} width={1} height={1} fill="#fde68a" />
-      <rect x={51} y={7} width={1} height={1} fill="#e0f2fe" />
-      <rect x={47} y={4} width={1} height={8} fill="#1e293b" />
+      <rect x={wx} y={3} width={16} height={10} fill="#1e293b" />
+      <rect x={wx + 1} y={4} width={14} height={8} fill="#0c2340" />
+      <rect x={wx + 3} y={5} width={1} height={1} fill="#fde68a" />
+      <rect x={wx + 11} y={7} width={1} height={1} fill="#e0f2fe" />
+      <rect x={wx + 7} y={4} width={1} height={8} fill="#1e293b" />
       {/* poster + clock + shelf */}
       <rect x={8} y={4} width={9} height={8} fill={t.trim} />
       <rect x={9} y={5} width={7} height={6} fill={t.accent} opacity={0.55} />
       <rect x={11} y={7} width={3} height={2} fill="#f8fafc" opacity={0.7} />
-      <rect x={76} y={4} width={5} height={5} fill="#e2e8f0" />
-      <rect x={78} y={5} width={1} height={2} fill="#0f172a" />
-      <rect x={78} y={6} width={2} height={1} fill="#0f172a" />
-      <rect x={66} y={11} width={22} height={1} fill="#6b4f36" />
-      <rect x={67} y={8} width={2} height={3} fill="#f472b6" />
-      <rect x={70} y={9} width={2} height={2} fill="#60a5fa" />
-      <rect x={73} y={7} width={2} height={4} fill="#facc15" />
+      <rect x={sx + 10} y={4} width={5} height={5} fill="#e2e8f0" />
+      <rect x={sx + 12} y={5} width={1} height={2} fill="#0f172a" />
+      <rect x={sx + 12} y={6} width={2} height={1} fill="#0f172a" />
+      <rect x={sx} y={11} width={22} height={1} fill="#6b4f36" />
+      <rect x={sx + 1} y={8} width={2} height={3} fill="#f472b6" />
+      <rect x={sx + 4} y={9} width={2} height={2} fill="#60a5fa" />
+      <rect x={sx + 7} y={7} width={2} height={4} fill="#facc15" />
       {/* floor + rug */}
-      <rect x={-BLEED} y={18} width={VW + 2 * BLEED} height={VH - 18 + BLEED} fill={`url(#${pid})`} />
-      <rect x={30} y={50} width={36} height={4} fill={t.accent} opacity={0.18} />
-      <Plant x={1} y={45} />
-      <Plant x={90} y={45} />
-      {shown.map((a, i) => {
+      <rect x={-BLEED} y={18} width={vw + 2 * BLEED} height={vh - 18 + BLEED} fill={`url(#${pid})`} />
+      <rect x={vw / 2 - 18} y={vh - 6} width={36} height={4} fill={t.accent} opacity={0.18} />
+      <Plant x={1} y={vh - 11} />
+      <Plant x={vw - 6} y={vh - 11} />
+      {desks.map((a, i) => {
         const subs = visitors.get(a.id) ?? [];
-        const extra = subs.length - MAX_VISITORS;
         return (
           <g key={a.id} transform={`translate(${slots[i].x} ${slots[i].y}) scale(${slots[i].s})`}>
             <g {...hoverProps(a, onHover)}>
               <Desk agent={a} active={active === a.id} />
             </g>
-            {subs.slice(0, MAX_VISITORS).map((v, j) => (
+            {subs.map((v, j) => (
               <g key={v.id} transform={`translate(${VISITOR_X[j]} 8.5) scale(${VISITOR_SCALE})`} {...hoverProps(v, onHover)}>
                 <Visitor agent={v} active={active === v.id} />
               </g>
@@ -262,9 +296,6 @@ function RoomScene({ room, desks, visitors, active, onHover }: {
               <text className="ag-sub-label" x={0} y={19}>
                 {short(subs[0].name, 12)}{subs.length > 1 ? ` +${subs.length - 1}` : ''}
               </text>
-            )}
-            {extra > 0 && !oneRow && (
-              <text className="ag-sub-label" x={0} y={8}>+{extra}</text>
             )}
           </g>
         );
@@ -278,6 +309,56 @@ function RoomScene({ room, desks, visitors, active, onHover }: {
 type Tip = { agent: Agent; left: number; top: number; below: boolean };
 
 const EMPTY_ROOM: Room = { id: 'empty', name: '', theme: 'teal' };
+const ROOM_THEMES = Object.keys(THEMES) as Theme[]; // same order and hash as the server, so colours match
+const ROOM_HEAD = 24; // px, .ag-room-head
+const ROOM_GAP = 10; // px, .ag-rooms gap
+const MIN_ROOM_W = 200; // px; below this the rooms scroll instead of shrinking further
+
+type Fit = { cols: number; rows: string; scroll: boolean };
+
+/** Rooms per row, in display order, so each row's height follows its deepest room. */
+function rowsOf<T>(items: T[], cols: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += cols) out.push(items.slice(i, i + cols));
+  return out;
+}
+
+/**
+ * Column count that makes the rooms (height/width ratios `aspects`) as large as possible in a
+ * `w` x `h` box; when even that leaves them narrower than MIN_ROOM_W the grid scrolls.
+ */
+function fitRooms(aspects: number[], w: number, h: number): Fit {
+  const n = Math.max(1, aspects.length);
+  const rowAsp = (cols: number) => rowsOf(aspects, cols).map((r) => Math.max(...r));
+  let best = { cols: 1, size: -1 };
+  for (let cols = 1; cols <= n; cols++) {
+    const colW = (w - ROOM_GAP * (cols - 1)) / cols;
+    const ra = rowAsp(cols);
+    const fitW = (h - (ROOM_GAP + ROOM_HEAD) * ra.length + ROOM_GAP) / ra.reduce((x, y) => x + y, 0);
+    const size = Math.min(colW, fitW);
+    if (size > best.size) best = { cols, size };
+  }
+  if (best.size >= MIN_ROOM_W || n === 1) {
+    const rows = rowAsp(best.cols).map((a) => `minmax(0, ${Math.round(ROOM_HEAD + Math.max(best.size, 0) * a)}fr)`);
+    return { cols: best.cols, rows: rows.join(' '), scroll: false };
+  }
+  const cols = Math.min(n, Math.max(1, Math.floor((w + ROOM_GAP) / (MIN_ROOM_W + ROOM_GAP))));
+  const colW = (w - ROOM_GAP * (cols - 1)) / cols;
+  return { cols, rows: rowAsp(cols).map((a) => `${Math.round(ROOM_HEAD + colW * a)}px`).join(' '), scroll: true };
+}
+
+/** Content-box size of an element, kept up to date. */
+function useSize(ref: RefObject<HTMLElement | null>, on: boolean) {
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !on) return;
+    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, on]);
+  return size;
+}
 
 export function AgentsCard() {
   const { data, error, updatedAt } = usePoll<AgentsData>('/api/agents', 5000);
@@ -286,39 +367,53 @@ export function AgentsCard() {
   const wrap = useRef<HTMLDivElement>(null);
 
   const demo = data?.source === 'demo';
-  const agents = useMemo(() => data?.agents ?? [], [data]);
+  const agents = useMemo(() => (data ? orderAgents(data.agents, Date.now()) : []), [data]);
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
 
-  // Sessions sit at desks; subagents visit their parent's desk (or get a desk if the parent is unknown).
-  const { desksByRoom, visitors } = useMemo(() => {
+  // Sessions sit at desks; subagents visit their parent's desk, or get a desk of their own when the
+  // parent is unknown or already has MAX_VISITORS visitors. Every agent is drawn somewhere.
+  const { rooms, desksByRoom, visitors } = useMemo(() => {
     const desksByRoom = new Map<string, Agent[]>();
     const visitors = new Map<string, Agent[]>();
     for (const a of agents) {
-      if (isSub(a) && a.parent && byId.has(a.parent)) {
-        visitors.set(a.parent, [...(visitors.get(a.parent) ?? []), a]);
+      const around = isSub(a) && a.parent && byId.has(a.parent) ? visitors.get(a.parent) ?? [] : null;
+      if (around && a.parent && around.length < MAX_VISITORS) {
+        visitors.set(a.parent, [...around, a]);
       } else {
         desksByRoom.set(a.room, [...(desksByRoom.get(a.room) ?? []), a]);
       }
     }
-    // Live sessions first, ended ones last.
-    for (const list of desksByRoom.values()) list.sort((x, y) => Number(!!x.ended) - Number(!!y.ended));
-    return { desksByRoom, visitors };
-  }, [agents, byId]);
+    const known = new Map((data?.rooms ?? []).map((r) => [r.id, r]));
+    for (const id of desksByRoom.keys()) {
+      if (!known.has(id)) known.set(id, { id, name: id, theme: ROOM_THEMES[hash(id) % ROOM_THEMES.length] });
+    }
+    // Rooms with working agents first; name order within a group keeps them from jumping around.
+    const best = (id: string) => Math.min(4, ...(desksByRoom.get(id) ?? []).map(rank));
+    const rooms = [...known.values()]
+      .filter((r) => desksByRoom.has(r.id))
+      .sort((x, y) => best(x.id) - best(y.id) || x.name.localeCompare(y.name));
+    return { rooms, desksByRoom, visitors };
+  }, [agents, byId, data]);
 
-  const rooms = data?.rooms ?? [];
-  const roomIds = new Set(rooms.map((r) => r.id));
-  const elsewhere = agents.filter((a) => !roomIds.has(a.room));
   const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
   const active = agents.filter((a) => a.status !== 'idle' && !a.ended);
   const empty = !!data && agents.length === 0;
 
+  const showRooms = !!data && !empty && !roster;
+  const size = useSize(wrap, showRooms);
+  const fit = useMemo(() => {
+    const aspects = rooms.map((r) => { const g = roomGeo(desksByRoom.get(r.id)?.length ?? 0); return g.vh / g.vw; });
+    return fitRooms(aspects, size.w, size.h);
+  }, [rooms, desksByRoom, size]);
+
   const onHover = (a: Agent | null, el?: Element) => {
     if (!a || !el || !wrap.current) return setTip(null);
-    const w = wrap.current.getBoundingClientRect();
+    const box = wrap.current;
+    const w = box.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const below = r.top - w.top < 120;
-    const left = Math.min(Math.max(r.left + r.width / 2 - w.left, 120), w.width - 120);
-    setTip({ agent: a, left, top: below ? r.bottom - w.top + 6 : r.top - w.top - 6, below });
+    const left = Math.min(Math.max(r.left + r.width / 2 - w.left, 120), w.width - 120) + box.scrollLeft;
+    setTip({ agent: a, left, top: (below ? r.bottom - w.top + 6 : r.top - w.top - 6) + box.scrollTop, below });
   };
 
   const actions = (
@@ -375,13 +470,14 @@ export function AgentsCard() {
                   className={`ag-row ag-row-${a.status} ${isSub(a) ? 'ag-row-sub' : ''} ${a.ended ? 'ag-row-ended' : ''} ${hasProgress(a) ? '' : 'ag-row-live'}`}
                 >
                   <span className={`dot ${a.ended ? '' : STATUS_DOT[a.status]}`} title={statusText(a)} />
-                  <span className="ag-row-name" title={a.name}>{isSub(a) ? `↳ ${a.name}` : a.name}</span>
+                  <span className="ag-row-name" title={a.name}>{isSub(a) && a.parent && byId.has(a.parent) ? `↳ ${a.name}` : a.name}</span>
                   <span className="ag-row-room muted" title={roomName(a.room)}>{roomName(a.room)}</span>
                   <span className="ag-row-task" title={`${a.feature} / ${a.task}`}>{a.task}</span>
                   {hasProgress(a) ? (
                     <Progress agent={a} />
                   ) : (
                     <span className="ag-row-act muted" title={a.activity}>
+                      {a.status === 'blocked' && !a.ended && <span className="chip chip-bad ag-wait">Needs input</span>}
                       {a.ended ? 'Ended' : a.activity || STATUS_LABEL[a.status]}
                       <span className="ag-row-upd mono"> · {a.updated}</span>
                     </span>
@@ -390,12 +486,18 @@ export function AgentsCard() {
               ))}
             </ul>
           ) : (
-            <div className={`ag-rooms ag-rooms-${Math.min(rooms.length, 4)}`} ref={wrap}>
-              {rooms.slice(0, 4).map((room) => {
+            <div
+              className={`ag-rooms ${fit.scroll ? 'ag-rooms-scroll' : ''}`}
+              ref={wrap}
+              onScroll={() => setTip(null)}
+              style={{ gridTemplateColumns: `repeat(${fit.cols}, minmax(0, 1fr))`, gridTemplateRows: fit.rows }}
+            >
+              {rooms.map((room) => {
                 const list = desksByRoom.get(room.id) ?? [];
                 const people = list.reduce((n, a) => n + 1 + (visitors.get(a.id)?.length ?? 0), 0);
+                const allEnded = list.every((a) => a.ended);
                 return (
-                  <div key={room.id} className={`ag-room ag-theme-${room.theme}`}>
+                  <div key={room.id} className={`ag-room ag-theme-${room.theme} ${allEnded ? 'ag-room-ended' : ''}`}>
                     <div className="ag-room-head">
                       <span className="ag-room-name" title={room.name}>{room.name}</span>
                       <span className="ag-count" title={`${people} agent${people === 1 ? '' : 's'}`}>{people}</span>
@@ -440,11 +542,6 @@ export function AgentsCard() {
                 {short(doing(a), 80)}
               </span>
             ))}
-            {!roster && elsewhere.length > 0 && (
-              <button className="ag-tick ag-tick-more" onClick={() => setRoster(true)} title="Show all in the roster">
-                +{elsewhere.length} in other projects
-              </button>
-            )}
           </div>
         </div>
       )}
