@@ -13,6 +13,17 @@ export type Agent = {
   /** Live data only: epoch ms of the last hook event, for ordering. */
   lastEventAt?: number | null;
   ended?: boolean;
+  /**
+   * Live data only: what the session waits for. permission = a permission prompt, answer = it asked a question,
+   * pr = its branch has an open PR awaiting review, done = finished and asked nothing.
+   */
+  need?: 'permission' | 'answer' | 'pr' | 'done' | null;
+  /** One line from the session, untrusted: render as plain text only. */
+  needText?: string;
+  /** Epoch ms since when it waits (for pr: when the PR was opened). */
+  needAt?: number | null;
+  /** Pull request number when need is "pr". */
+  pr?: number | null;
 };
 export type AgentsData = {
   /** 'claude-code-hooks' = live, 'demo' = seed mock data. */

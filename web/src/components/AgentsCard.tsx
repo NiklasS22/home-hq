@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FocusEvent, MouseEvent, RefObject } from 'react';
-import { Building2, LayoutGrid, List } from 'lucide-react';
+import type { FocusEvent, KeyboardEvent, MouseEvent, RefObject, SyntheticEvent } from 'react';
+import { Building2, GitPullRequest, LayoutGrid, List } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
+import { needsYou, openReview } from '../agentNeed';
 import type { Agent, AgentsData, Room } from '../types';
 import './AgentsCard.css';
 
@@ -44,14 +45,26 @@ const hasProgress = (a: Agent): a is Agent & { progress: number } => typeof a.pr
 const isSub = (a: Agent) => a.kind === 'subagent';
 /** What the agent is doing right now: live activity, else the task. */
 const doing = (a: Agent) => a.activity || a.task;
-const statusText = (a: Agent) => (a.ended ? 'Ended' : STATUS_LABEL[a.status]);
+const NEED_LABEL: Record<NonNullable<Agent['need']>, string> = {
+  permission: 'Needs permission', answer: 'Asks you', pr: 'PR waiting', done: 'Done',
+};
+const NEED_DOT: Record<NonNullable<Agent['need']>, string> = { permission: 'dot-warn', answer: 'dot-warn', pr: 'dot-info', done: '' };
+const NEED_CHIP: Record<NonNullable<Agent['need']>, string> = { permission: 'chip-warn', answer: 'chip-warn', pr: 'chip-info', done: 'chip-ok' };
+const statusText = (a: Agent) => (a.ended ? 'Ended' : a.need ? NEED_LABEL[a.need] : STATUS_LABEL[a.status]);
+const statusChip = (a: Agent) =>
+  a.ended ? '' : a.need ? NEED_CHIP[a.need] : a.status === 'working' ? 'chip-ok' : a.status === 'blocked' ? 'chip-bad' : '';
+/** "asked 3m ago" for questions and prompts, "opened …" for pull requests. */
+const needSince = (a: Agent) =>
+  a.needAt ? `${a.need === 'pr' ? 'opened' : a.need === 'done' ? 'finished' : 'asked'} ${ago(new Date(a.needAt))}` : '';
 const ariaLabel = (a: Agent) =>
   `${isSub(a) ? 'Subagent ' : ''}${a.name}: ${statusText(a)}, ${doing(a)} (${a.feature}${hasProgress(a) ? `, ${pct(a.progress)}` : ''})`;
 
 /* ---------------------------------------------------------------- order */
 
-/** Working first, then waiting for input, then idle; ended sessions last. */
-const rank = (a: Agent) => (a.ended ? 3 : a.status === 'working' ? 0 : a.status === 'blocked' ? 1 : 2);
+/** Waiting for you first, then working, then PR waiting for review, then done/idle; ended sessions last. */
+const RANK_MAX = 4;
+const rank = (a: Agent) =>
+  a.ended ? RANK_MAX : needsYou(a) || a.status === 'blocked' ? 0 : a.status === 'working' ? 1 : a.need === 'pr' ? 2 : 3;
 
 /** Seconds since the last activity: `lastEventAt` for live data, else parsed from `updated` ("40s", "2m"). */
 function age(a: Agent, now: number): number {
@@ -171,26 +184,95 @@ function Desk({ agent, active }: { agent: Agent; active: boolean }) {
           <rect className="ag-code-2" x={15} y={6.5} width={2} height={0.6} fill="#a78bfa" />
         </g>
       )}
-      {agent.status === 'idle' && (
+      {agent.status === 'idle' && !agent.need && (
         <g className="ag-zz" fill="#cbd5e1">
           <rect x={14} y={-2} width={2} height={0.6} />
           <rect x={15} y={-1.4} width={0.6} height={0.6} />
           <rect x={14} y={-0.8} width={2} height={0.6} />
         </g>
       )}
-      {agent.status === 'blocked' && (
-        <g className="ag-alert">
-          <rect x={13} y={-6} width={5} height={6} fill="#fef2f2" />
-          <rect x={12} y={-5} width={7} height={4} fill="#fef2f2" />
-          <rect x={13} y={0} width={1} height={1} fill="#fef2f2" />
-          <rect x={15} y={-5} width={1} height={2.5} fill="#dc2626" />
-          <rect x={15} y={-2} width={1} height={1} fill="#dc2626" />
-        </g>
-      )}
       {/* invisible hit area */}
       <rect x={0} y={0} width={20} height={16} fill="transparent" />
     </g>
   );
+}
+
+/** Pixel speech bubble frame above the character's head (desk-local units). */
+function BubbleFrame({ fill }: { fill: string }) {
+  return (
+    <>
+      <rect x={13} y={-8} width={6} height={7} fill={fill} />
+      <rect x={12} y={-7} width={8} height={5} fill={fill} />
+      <rect x={13} y={-1} width={1} height={1} fill={fill} />
+    </>
+  );
+}
+
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+/**
+ * What the session waits for, drawn outside the idle dimming: "!" permission, "?" question (amber),
+ * a pull-request glyph that selects the PR in Feature review, or a small check when done.
+ */
+function NeedBubble({ agent }: { agent: Agent }) {
+  if (agent.ended) return null;
+  const need = agent.need;
+  if (need === 'permission' || need === 'answer' || (!need && agent.status === 'blocked')) {
+    const ink = need ? '#78350f' : '#dc2626';
+    return (
+      <g className="ag-bubble ag-bubble-ask" aria-hidden="true">
+        <BubbleFrame fill={need ? '#fbbf24' : '#fef2f2'} />
+        {need === 'answer' ? (
+          <g fill={ink}>
+            <rect x={15} y={-7} width={2} height={1} />
+            <rect x={17} y={-6} width={1} height={1} />
+            <rect x={16} y={-5} width={1} height={1} />
+            <rect x={16} y={-3} width={1} height={1} />
+          </g>
+        ) : (
+          <g fill={ink}>
+            <rect x={16} y={-7} width={1} height={3} />
+            <rect x={16} y={-3} width={1} height={1} />
+          </g>
+        )}
+      </g>
+    );
+  }
+  if (need === 'pr' && typeof agent.pr === 'number') {
+    const n = agent.pr;
+    const open = (e: SyntheticEvent) => { e.stopPropagation(); openReview(n); };
+    return (
+      <g
+        className="ag-bubble ag-bubble-pr"
+        role="button"
+        tabIndex={0}
+        aria-label={`Open PR #${n} in Feature review`}
+        onClick={open}
+        onMouseDown={stop}
+        onKeyDown={(e: KeyboardEvent<SVGGElement>) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } }}
+      >
+        <BubbleFrame fill="#c4b5fd" />
+        <g fill="#2e1065">
+          <rect x={14} y={-7} width={1} height={4} />
+          <rect x={13.5} y={-3.5} width={2} height={1.5} />
+          <rect x={15} y={-7} width={2} height={1} />
+          <rect x={17} y={-7} width={1} height={4} />
+          <rect x={16.5} y={-3.5} width={2} height={1.5} />
+        </g>
+      </g>
+    );
+  }
+  if (need === 'done') {
+    return (
+      <g className="ag-bubble ag-bubble-done" fill="#34d399" aria-hidden="true">
+        <rect x={15} y={-2} width={1} height={1} />
+        <rect x={16} y={-1} width={1} height={1} />
+        <rect x={17} y={-2} width={1} height={1} />
+        <rect x={18} y={-3} width={1} height={1} />
+      </g>
+    );
+  }
+  return null;
 }
 
 /** A subagent: a smaller standing character visiting its parent session's desk. */
@@ -234,6 +316,7 @@ function hoverProps(a: Agent, onHover: Hover) {
     onMouseLeave: () => onHover(null),
     onFocus: (e: FocusEvent<SVGGElement>) => onHover(a, e.currentTarget),
     onBlur: () => onHover(null),
+    onClick: (e: MouseEvent<SVGGElement>) => onHover(a, e.currentTarget),
   };
 }
 
@@ -286,6 +369,7 @@ function RoomScene({ room, desks, visitors, active, onHover }: {
           <g key={a.id} transform={`translate(${slots[i].x} ${slots[i].y}) scale(${slots[i].s})`}>
             <g {...hoverProps(a, onHover)}>
               <Desk agent={a} active={active === a.id} />
+              <NeedBubble agent={a} />
             </g>
             {subs.map((v, j) => (
               <g key={v.id} transform={`translate(${VISITOR_X[j]} 8.5) scale(${VISITOR_SCALE})`} {...hoverProps(v, onHover)}>
@@ -388,7 +472,7 @@ export function AgentsCard() {
       if (!known.has(id)) known.set(id, { id, name: id, theme: ROOM_THEMES[hash(id) % ROOM_THEMES.length] });
     }
     // Rooms with working agents first; name order within a group keeps them from jumping around.
-    const best = (id: string) => Math.min(4, ...(desksByRoom.get(id) ?? []).map(rank));
+    const best = (id: string) => Math.min(RANK_MAX, ...(desksByRoom.get(id) ?? []).map(rank));
     const rooms = [...known.values()]
       .filter((r) => desksByRoom.has(r.id))
       .sort((x, y) => best(x.id) - best(y.id) || x.name.localeCompare(y.name));
@@ -411,7 +495,7 @@ export function AgentsCard() {
     const box = wrap.current;
     const w = box.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    const below = r.top - w.top < 120;
+    const below = r.top - w.top < 190; // room for the tallest tooltip above
     const left = Math.min(Math.max(r.left + r.width / 2 - w.left, 120), w.width - 120) + box.scrollLeft;
     setTip({ agent: a, left, top: (below ? r.bottom - w.top + 6 : r.top - w.top - 6) + box.scrollTop, below });
   };
@@ -469,7 +553,7 @@ export function AgentsCard() {
                   key={a.id}
                   className={`ag-row ag-row-${a.status} ${isSub(a) ? 'ag-row-sub' : ''} ${a.ended ? 'ag-row-ended' : ''} ${hasProgress(a) ? '' : 'ag-row-live'}`}
                 >
-                  <span className={`dot ${a.ended ? '' : STATUS_DOT[a.status]}`} title={statusText(a)} />
+                  <span className={`dot ${a.ended ? '' : a.need ? NEED_DOT[a.need] : STATUS_DOT[a.status]}`} title={statusText(a)} />
                   <span className="ag-row-name" title={a.name}>{isSub(a) && a.parent && byId.has(a.parent) ? `↳ ${a.name}` : a.name}</span>
                   <span className="ag-row-room muted" title={roomName(a.room)}>{roomName(a.room)}</span>
                   <span className="ag-row-task" title={`${a.feature} / ${a.task}`}>{a.task}</span>
@@ -477,9 +561,22 @@ export function AgentsCard() {
                     <Progress agent={a} />
                   ) : (
                     <span className="ag-row-act muted" title={a.activity}>
-                      {a.status === 'blocked' && !a.ended && <span className="chip chip-bad ag-wait">Needs input</span>}
+                      {!a.ended && (a.need ? a.need !== 'done' : a.status === 'blocked') && (
+                        <span className={`chip ${statusChip(a)} ag-wait`}>{a.need ? NEED_LABEL[a.need] : 'Needs input'}</span>
+                      )}
                       {a.ended ? 'Ended' : a.activity || STATUS_LABEL[a.status]}
                       <span className="ag-row-upd mono"> · {a.updated}</span>
+                    </span>
+                  )}
+                  {!a.ended && a.need && a.needText && (
+                    <span className={`ag-row-need ag-need-${a.need}`}>
+                      <span className="ag-row-need-text" title={a.needText}>{a.needText}</span>
+                      {a.need === 'pr' && typeof a.pr === 'number' && (
+                        <button type="button" className="btn btn-ghost ag-pr-link" onClick={() => openReview(a.pr as number)}>
+                          <GitPullRequest size={13} />Review PR #{a.pr}
+                        </button>
+                      )}
+                      {a.needAt ? <span className="ag-row-upd mono muted">{needSince(a)}</span> : null}
                     </span>
                   )}
                 </li>
@@ -514,12 +611,17 @@ export function AgentsCard() {
                 >
                   <div className="ag-tip-head">
                     <strong className="ag-tip-name">{tipAgent.name}</strong>
-                    <span className={`chip ${tipAgent.ended ? '' : tipAgent.status === 'working' ? 'chip-ok' : tipAgent.status === 'blocked' ? 'chip-bad' : ''}`}>
-                      {statusText(tipAgent)}
-                    </span>
+                    <span className={`chip ${statusChip(tipAgent)}`}>{statusText(tipAgent)}</span>
                   </div>
                   {isSub(tipAgent) && (
                     <div className="ag-tip-feat muted">Subagent of {tipParent?.name ?? 'a session'}</div>
+                  )}
+                  {!tipAgent.ended && tipAgent.need && tipAgent.needText && (
+                    <div className={`ag-tip-need ag-need-${tipAgent.need}`}>
+                      {tipAgent.needText}
+                      {tipAgent.needAt ? <span className="ag-tip-since mono muted"> · {needSince(tipAgent)}</span> : null}
+                      {tipAgent.need === 'pr' && <span className="ag-tip-hint muted">Click the bubble to review it</span>}
+                    </div>
                   )}
                   {!isSub(tipAgent) && <div className="ag-tip-task">{tipAgent.task}</div>}
                   {tipAgent.activity && <div className="ag-tip-act">{tipAgent.activity}</div>}

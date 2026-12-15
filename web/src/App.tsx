@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { api, config, keycloak } from './auth';
 import { usePoll } from './usePoll';
+import { needsYou, onOpenReview } from './agentNeed';
 import type { AgentsData } from './types';
 import { CardSwitcher } from './components/Card';
 import { AgentsCard } from './components/AgentsCard';
@@ -80,12 +81,17 @@ export default function App() {
 function Dashboard({ layout }: { layout: Layout }) {
   const [panel, setPanel] = useStored<Panel>(PANEL_KEY, PANELS.map((p) => p.id), 'agents');
   const current = PANELS.find((p) => p.id === panel) ?? PANELS[0];
+  // A PR bubble in Agent HQ opens the Feature review card: switch to it, or scroll to it in the grid.
+  useEffect(() => onOpenReview(() => {
+    if (layout === 'single') setPanel('review');
+    else document.getElementById('panel-review')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }), [layout, setPanel]);
 
   return (
     <main>
       {layout === 'grid' ? (
         <div className="grid">
-          {PANELS.map((p) => <div key={p.id} className="grid-cell">{p.render()}</div>)}
+          {PANELS.map((p) => <div key={p.id} id={`panel-${p.id}`} className="grid-cell">{p.render()}</div>)}
         </div>
       ) : (
         <div className="dash-single">
@@ -127,7 +133,7 @@ function LayoutSwitch({ layout, setLayout }: { layout: Layout; setLayout: (l: La
 
 function TopBar({ tab, setTab, layoutSwitch }: { tab: Tab; setTab: (t: Tab) => void; layoutSwitch?: ReactNode }) {
   const agents = usePoll<AgentsData>('/api/agents', 10_000);
-  const waiting = agents.data?.agents.filter((a) => a.status === 'blocked' && !a.ended).length ?? 0;
+  const waiting = agents.data?.agents.filter(needsYou).length ?? 0;
 
   return (
     <header className="topbar">

@@ -7,6 +7,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { Card, Loading } from './Card';
 import { ago, usePoll } from '../usePoll';
+import { onOpenReview, takePendingReview } from '../agentNeed';
 import { api } from '../auth';
 import type { MergeState, Proposal, ReviewsData } from '../types';
 import './ReviewCard.css';
@@ -79,8 +80,16 @@ export function ReviewCard() {
     setFilterState(f);
     try { localStorage.setItem(FILTER_KEY, f); } catch { /* storage blocked */ }
   };
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    const n = takePendingReview();
+    return n == null ? null : String(n);
+  });
   const [auto, setAuto] = useState(false);
+  // Agent HQ's PR bubble: select that PR (pending PRs are in every filter).
+  useEffect(() => onOpenReview(() => {
+    const n = takePendingReview();
+    if (n != null) { setSelectedId(String(n)); setAuto(false); }
+  }), []);
   const [busy, setBusy] = useState(false);
   // Proposals decided in this session, kept in the "Pending" view so their result and Undo stay visible.
   const [touched, setTouched] = useState<Set<string>>(() => new Set());

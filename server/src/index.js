@@ -21,7 +21,7 @@ import { RouterSnmp, RouterSyslog } from './router.js';
 import { KeycloakAdmin } from './keycloakAdmin.js';
 import { maintenanceRouter } from './maintenance.js';
 import {
-  decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured, requestRebase, updateBranch,
+  decide as githubDecide, emptyGitData, getGitGraph, getReviews, githubConfigured, prsAwaitingReview, requestRebase, updateBranch,
 } from './github.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -254,7 +254,11 @@ app.use('/api', requireAuth, requireAccess);
 app.get('/api/me', (req, res) => res.json({ ...req.user, isAdmin: req.user.roles.includes('admin') }));
 
 app.get('/api/agents', async (_req, res, next) => {
-  try { res.json(cfg.demoData ? { ...(await readData('agents')), source: 'demo' } : agentTracker.snapshot()); } catch (e) { next(e); }
+  try {
+    if (cfg.demoData) return res.json({ ...(await readData('agents')), source: 'demo' });
+    await agentTracker.resolveGit();
+    res.json(agentTracker.snapshot(Date.now(), prsAwaitingReview()));
+  } catch (e) { next(e); }
 });
 
 const GITHUB_MISSING = 'GitHub is not connected yet. Run scripts\\setup-github.ps1 on the server.';
