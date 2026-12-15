@@ -145,7 +145,7 @@ const TAIL_BYTES = 512 * 1024;
 const MAX_LINE_CHARS = 2000;
 export const MAX_LINES = 500;
 
-const SECRET_KEYS = 'KC_BOOTSTRAP_ADMIN_PASSWORD|KEYCLOAK_ADMIN_PASSWORD|POSTGRES_PASSWORD|HOME_HQ_HOOK_TOKEN|GITHUB_TOKEN|ZIGBEE2MQTT_TOKEN|'
+const SECRET_KEYS = 'KC_BOOTSTRAP_ADMIN_PASSWORD|KEYCLOAK_ADMIN_PASSWORD|POSTGRES_PASSWORD|HOME_HQ_HOOK_TOKEN|HOME_HQ_USERS_CLIENT_SECRET|GITHUB_TOKEN|ZIGBEE2MQTT_TOKEN|'
   + 'client_secret|access_token|refresh_token|id_token|auth_token|api[_-]?key|password|passwd|pwd|secret|token|credential|authorization|cookie';
 const MASKS = [
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 ***'],
