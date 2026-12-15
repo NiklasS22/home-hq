@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import {
   AlertTriangle, Check, ChevronLeft, ChevronRight, ClipboardCheck, Copy, ExternalLink, GitBranch, GitMerge,
-  GitPullRequest, GitPullRequestClosed, MessageSquareDiff, Pause, Play, RotateCcw, X,
+  GitPullRequest, GitPullRequestClosed, MessageSquareDiff, Pause, Play, RotateCcw, ShieldAlert, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Card, Loading } from './Card';
@@ -120,7 +120,7 @@ export function ReviewCard() {
     try {
       const updated = await api<Proposal>(`/api/reviews/${encodeURIComponent(p.id)}/decision`, {
         method: 'POST',
-        body: JSON.stringify(comment ? { decision, comment } : { decision }),
+        body: JSON.stringify({ decision, ...(comment ? { comment } : {}), ...(p.headSha ? { sha: p.headSha } : {}) }),
       });
       setData((d) => d && { ...d, proposals: d.proposals.map((x) => (x.id === updated.id ? updated : x)) });
       setTouched((s) => new Set(s).add(updated.id));
@@ -432,6 +432,11 @@ function Slide(props: {
 
       <div className="rv-meta">
         <span className="rv-agent">{p.agent}</span>
+        {p.external && (
+          <span className="chip chip-warn" title="Opened from a fork by someone outside this repository. Read the whole diff before approving.">
+            <ShieldAlert size={11} /> External fork
+          </span>
+        )}
         <span className="rv-branch mono">
           <GitBranch size={12} />
           {p.branch}

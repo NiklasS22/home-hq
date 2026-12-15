@@ -2,18 +2,38 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
-import { initAuth } from './auth';
+import { ApiError, api, initAuth, keycloak } from './auth';
 
 const root = createRoot(document.getElementById('root')!);
 
 root.render(<div className="boot">Signing in…</div>);
 
+/** False when the account is signed in but has neither the "user" nor the "admin" role yet. */
+async function hasAccess(): Promise<boolean> {
+  try {
+    await api('/api/me');
+    return true;
+  } catch (err) {
+    return !(err instanceof ApiError && err.status === 403);
+  }
+}
+
 initAuth()
-  .then(() =>
+  .then(hasAccess)
+  .then((ok) =>
     root.render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
+      ok ? (
+        <StrictMode>
+          <App />
+        </StrictMode>
+      ) : (
+        <div className="boot boot-error">
+          <h1>Waiting for access</h1>
+          <p>You are signed in as <b>{keycloak().tokenParsed?.preferred_username ?? 'this account'}</b>, but the account has no access to Home HQ yet.</p>
+          <p className="muted">Ask an admin to give it the "user" role (Manage users → Users → Role mapping), then sign out and back in.</p>
+          <button className="btn" onClick={() => keycloak().logout({ redirectUri: location.origin })}>Sign out</button>
+        </div>
+      ),
     ),
   )
   .catch((err) =>

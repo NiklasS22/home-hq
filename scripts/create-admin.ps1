@@ -1,15 +1,18 @@
-# Makes a Home HQ admin: a user in Keycloak realm "home" with the realm role "admin" plus the realm-management
-# roles manage-users and view-users, so they can approve/merge PRs in the dashboard and manage users in the
-# home realm's admin console (http://localhost:8080/admin/home/console/).
+# Makes a Home HQ admin: a user in Keycloak realm "home" with the realm roles "admin" and "user" plus the
+# realm-management roles manage-users and view-users, so they can approve/merge PRs in the dashboard and manage users
+# in the home realm's admin console (http://localhost:8080/admin/home/console/).
+# With -AccessOnly it only grants the realm role "user": the dashboard refuses accounts without "user" or "admin".
 #
 #   powershell -ExecutionPolicy Bypass -File .\scripts\create-admin.ps1                          # new user (or promote if it exists)
 #   powershell -ExecutionPolicy Bypass -File .\scripts\create-admin.ps1 -Username niklas -PromoteOnly   # promote an existing account
+#   powershell -ExecutionPolicy Bypass -File .\scripts\create-admin.ps1 -Username anna -PromoteOnly -AccessOnly   # let a registered account in
 #
 # Needs Keycloak running (.\start.ps1). Uses kcadm.bat from the portable Keycloak in .local\ and the master admin
 # login from .env. Passwords are never printed or passed as command-line arguments (see notes below).
 param(
   [string]$Username,
-  [switch]$PromoteOnly
+  [switch]$PromoteOnly,
+  [switch]$AccessOnly
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -112,9 +115,16 @@ try {
     if ($pwOk) { Write-Host "Created user '$Username' with the password you entered." }
     else { Write-Host "Created user '$Username', but setting the password failed (password policy?). Set it in the admin console: Users > $Username > Credentials." }
   } else {
-    Write-Host "User '$Username' exists; granting admin (password unchanged)."
+    Write-Host "User '$Username' exists; granting $(if ($AccessOnly) { 'access' } else { 'admin' }) (password unchanged)."
   }
 
+  $null = Invoke-Kcadm @('add-roles', '-r', $realm, '--uusername', $Username, '--rolename', 'user')
+  if ($LASTEXITCODE -ne 0) { throw 'Granting the realm role "user" failed.' }
+  if ($AccessOnly) {
+    Write-Host ''
+    Write-Host "Done: '$Username' can use the dashboard (realm role 'user'). Sign out and back in to pick it up."
+    return
+  }
   $null = Invoke-Kcadm @('add-roles', '-r', $realm, '--uusername', $Username, '--rolename', 'admin')
   if ($LASTEXITCODE -ne 0) { throw 'Granting the realm role "admin" failed.' }
   $null = Invoke-Kcadm @('add-roles', '-r', $realm, '--uusername', $Username, '--cclientid', 'realm-management', '--rolename', 'manage-users', '--rolename', 'view-users')

@@ -12,7 +12,7 @@
   "verifyEmail": false,
   "bruteForceProtected": true,
   "failureFactor": 10,
-  "passwordPolicy": "length(10) and notUsername",
+  "passwordPolicy": "length(10) and notUsername and notEmail",
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 28800,
   "ssoSessionMaxLifespan": 604800,
@@ -22,11 +22,11 @@
     "realm": [
       {
         "name": "user",
-        "description": "Can use the dashboard"
+        "description": "Can use the dashboard (accounts without user or admin are refused)"
       },
       {
         "name": "admin",
-        "description": "Home admin (reserved for later features)"
+        "description": "Approves and merges PRs, pairs devices, sees logs, restarts Home HQ"
       }
     ]
   },

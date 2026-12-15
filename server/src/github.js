@@ -118,7 +118,17 @@ export function highlightsOf(body) {
   return out;
 }
 
+/** True when the PR comes from another repository (a fork): anyone on GitHub can open one on a public repo. */
+export function isExternal(pr) {
+  const head = pr.head?.repo?.full_name;
+  const base = pr.base?.repo?.full_name;
+  if (!base) return false;
+  return !head || head.toLowerCase() !== base.toLowerCase();
+}
+
 export function agentOf(pr) {
+  // A fork can name its branch "claude/..." too, so branch prefixes only count for branches pushed to this repo.
+  if (isExternal(pr)) return pr.user?.login ?? 'unknown';
   const prefix = /^([^/]+)\//.exec(pr.head?.ref ?? '')?.[1]?.toLowerCase();
   if (prefix && AGENT_PREFIXES[prefix]) return AGENT_PREFIXES[prefix];
   return pr.user?.login ?? 'unknown';
@@ -187,6 +197,8 @@ export function toProposal(pr, { detail, runs, files, comments, headAt } = {}) {
     summary: summarize(d.body),
     agent: agentOf(d),
     branch: d.head?.ref ?? '',
+    headSha: d.head?.sha ?? '',
+    external: isExternal(d),
     base: d.base?.ref,
     created: d.created_at,
     draft: Boolean(d.draft),
@@ -268,7 +280,8 @@ async function comment(n, body) {
   await gh(`issues/${n}/comments`, { method: 'POST', body: { body } });
 }
 
-export async function decide(number, decision, text, username) {
+/** `expectedSha`: the head commit the reviewer saw; approving fails with 409 if the branch moved since. */
+export async function decide(number, decision, text, username, expectedSha) {
   const n = Number(number);
   if (!Number.isInteger(n) || n <= 0) throw httpError(400, 'bad pull request number');
   const note = typeof text === 'string' ? text.trim().slice(0, 2000) : '';
@@ -279,11 +292,14 @@ export async function decide(number, decision, text, username) {
   if (decision === 'approved') {
     if (!merged) {
       if (pr.state !== 'open') throw httpError(409, `#${n} is closed; reopen it first`);
+      if (expectedSha && pr.head?.sha !== expectedSha) {
+        throw httpError(409, `#${n} has new commits since you opened it. Reload and review them first.`);
+      }
       if (note) await comment(n, `**Approved** by ${who} via Home HQ:\n\n${note}`);
       try {
         await gh(`pulls/${n}/merge`, {
           method: 'PUT',
-          body: { merge_method: 'squash', sha: pr.head?.sha, commit_title: `${pr.title} (#${n})` },
+          body: { merge_method: 'squash', sha: expectedSha || pr.head?.sha, commit_title: `${pr.title} (#${n})` },
         });
       } catch (err) {
         if (err.status === 405 || err.status === 409 || err.status === 422) throw httpError(409, `not mergeable: ${err.message}`);
