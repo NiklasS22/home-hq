@@ -89,3 +89,7 @@
   .su-guide .card-body { padding: 12px; }
   .md-step { margin: 2px -4px; padding: 6px 4px; }
 }
+
+.su-item-mt .su-item-title { display: inline-flex; align-items: center; gap: 7px; }
+.su-item-mt .su-item-title svg { color: var(--accent); }
+.su-item-sub { grid-column: 1 / -1; font-size: 12px; }

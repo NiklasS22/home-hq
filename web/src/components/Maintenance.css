@@ -1,0 +1,61 @@
+/* Setup > Maintenance (admins only). Uses tokens from index.css; dialogs reuse RestartButton.css (rs-). */
+.mt { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.mt-card .card-body { overflow: visible; }
+.mt p { margin: 0 0 10px; line-height: 1.5; }
+.mt code { font-family: var(--mono); font-size: 0.9em; background: var(--card-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; color: var(--text); }
+.mt-small { font-size: 12px; }
+.mt-bad { color: var(--bad); }
+.mt-spacer { flex: 1; }
+
+.mt-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.mt-tile { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-2); min-width: 0; }
+.mt-tile-label { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.mt-tile-value { margin-top: 4px; font-weight: 600; color: var(--text); text-transform: capitalize; }
+.mt-tile-sub { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-bad .mt-tile-value, .mt-tile.mt-bad .mt-tile-value { color: var(--bad); }
+.mt-tile.mt-warn .mt-tile-value { color: var(--warn); }
+.mt-dot-off { background: var(--border-strong); }
+
+.mt-version { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.mt-version > svg { color: var(--muted); }
+.mt-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.mt-spinning { animation: rs-spin 0.8s linear infinite; }
+
+.mt-actions { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.mt-action { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; align-items: center; }
+.mt-action .btn { justify-content: flex-start; }
+.mt-action-text { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); font-size: 13px; }
+.mt-danger-title svg { color: var(--bad) !important; }
+
+.mt-banner { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-2); }
+.mt-banner-bad { border-color: rgba(248, 113, 113, 0.35); color: var(--text); }
+.mt-banner-bad > svg { color: var(--bad); flex: none; }
+.mt .rs-progress { margin-bottom: 10px; }
+
+.mt-last { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.mt-last-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.mt-log { max-height: 300px; }
+
+.mt-table-wrap { overflow-x: auto; margin-bottom: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.mt-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mt-table th, .mt-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.mt-table th { background: var(--card-2); color: var(--text); font-weight: 600; white-space: nowrap; }
+.mt-table tr:last-child td { border-bottom: 0; }
+.mt-table .chip { margin-left: 0; }
+.mt-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+.mt-cmds { display: flex; flex-direction: column; gap: 10px; }
+.mt-cmd-label { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+.mt-cmd-row { display: flex; align-items: center; gap: 6px; }
+.mt .mt-cmd-text {
+  flex: 1; min-width: 0; padding: 8px 10px; background: var(--bg); border-radius: var(--radius-sm);
+  font-size: 12.5px; overflow-x: auto; white-space: nowrap; user-select: all;
+}
+.mt-link { background: none; border: 0; padding: 0; font: inherit; color: var(--link); cursor: pointer; }
+.mt-link:hover, .mt a:hover { text-decoration: underline; }
+.mt a { color: var(--link); }
+
+@media (max-width: 900px) {
+  .mt-action { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .mt-row-actions { justify-content: flex-start; }
+}
