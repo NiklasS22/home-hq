@@ -26,12 +26,34 @@ person approves (squash-merges), requests changes or rejects (closes) them from 
     never force-push over someone else's commits), resolve the conflicts, rerun the checks below and push to the
     same branch.
 
+## Working on a ticket
+
+Every change is a GitHub issue moving through `stage:*` labels; see [ADR 0002](docs/adr/0002-ticket-lifecycle.md).
+GitHub is the only state: no `STATUS.md` or local notes.
+
+- Start by reading the issue and its latest status comment (`gh issue view N --comments`).
+- Move the stage label when you take or hand on the ticket, e.g.
+  `gh issue edit N --remove-label stage:ready --add-label stage:build`. One `stage:*` label at a time.
+- Post a short status comment when you start, at each milestone and before you stop: done, next step, open
+  questions. No secrets or personal data.
+- **Refiner:** add to the issue body, below the original text, the sections of the "Refined ticket" form
+  (`.github/ISSUE_TEMPLATE/3-refined.yml`): User story, Acceptance criteria (`- [ ]` checklist), Out of scope,
+  Risks and security notes, Size S/M/L, Affected areas, and a Design note for L. Set `size:*` and `type:*`. Leave the
+  ticket in `stage:refine`: only the product owner sets `stage:ready`.
+- **Developer:** never start a ticket without `stage:ready` set by the product owner. Branch `claude/<name>`, push a
+  draft PR with `Closes #N` in the body at the first meaningful commit, then commit and push often. Tick acceptance
+  criteria as they are met. Mark the PR ready and move to `stage:verify` when done.
+- **Resuming** after an interruption: find the branch from the issue's linked PR (or `claude/<name>` named in a
+  status comment), check it out, read the last status comment and continue from its next step.
+
 ## Before opening a PR
 
 ```bash
 cd web && npx tsc -p tsconfig.app.json --noEmit     # must pass
 cd server && node --check src/index.js              # for every server file you touched
 ```
+
+CI: a PR needs the GitHub Actions workflow `CI` green before it goes to review.
 
 ## Secrets and personal data
 
