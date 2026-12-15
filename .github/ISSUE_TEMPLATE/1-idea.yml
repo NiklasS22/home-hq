@@ -1,0 +1,22 @@
+name: Idea
+description: Something Home HQ should do or do better.
+title: "[Idea] "
+labels: ["stage:idea", "type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: Rough is fine. A refiner turns this into a ticket with acceptance criteria before anyone builds it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: What should change or exist?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What problem does it solve, or what gets easier?
+    validations:
+      required: false

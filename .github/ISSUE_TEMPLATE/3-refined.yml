@@ -1,0 +1,64 @@
+name: Refined ticket
+description: A ticket already written in the refined format (normally the refiner adds this to an Idea or Bug).
+labels: ["stage:refine"]
+body:
+  - type: markdown
+    attributes:
+      value: The product owner reads this and sets `stage:ready` to approve it. Nothing is built before that.
+  - type: textarea
+    id: story
+    attributes:
+      label: User story
+      placeholder: As a …, I want …, so that …
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: Testable, one per line.
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+    validations:
+      required: false
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks and security notes
+      description: Secrets, personal data, auth, network exposure, data loss, breaking changes. Write "None" if none.
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      options:
+        - S (an hour or two, one area)
+        - M (a day, a few files)
+        - L (several days or areas; add a design note)
+    validations:
+      required: true
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Affected areas
+      options:
+        - label: web (React SPA)
+        - label: server (Express API)
+        - label: keycloak
+        - label: scripts / start / stop
+        - label: docker
+        - label: docs
+  - type: textarea
+    id: design
+    attributes:
+      label: Design note
+      description: Required for size L, optional otherwise. Approach, data flow, API changes.
+    validations:
+      required: false
