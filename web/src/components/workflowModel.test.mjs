@@ -1,11 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { connect, initialFlow, parseFlow, editSetting, modelsFor, paths } from './workflowModel.ts';
+import { connect, initialFlow, parseFlow, editSetting, modelsFor, paths, retarget } from './workflowModel.ts';
 
 const parse = data => parseFlow(JSON.stringify(data));
 const step = (id, kind = 'action') => ({ id, kind, title: id, x: -10, y: 1.5, config: {} });
 const graph = { nodes: [step('a', 'branch'), step('b'), step('c')], edges: [] };
 const edge = { id: 'one', from: 'a', to: 'b', port: 0 };
+
+test('rewiring keeps the original port, edge ID and sibling connections', () => {
+  const one = connect(graph, edge);
+  const two = connect(one, { ...edge, id: 'two', port: 1 });
+  const changed = retarget(two, 'two', 'c');
+  assert.deepEqual(changed.edges, [edge, { ...edge, id: 'two', port: 1, to: 'c' }]);
+  assert.equal(two.edges[1].to, 'b');
+  for (const to of ['missing', 'a']) assert.throws(() => retarget(two, 'two', to));
+  assert.throws(() => retarget(two, 'unknown', 'c'));
+  const fan = connect(one, { ...edge, id: 'third', to: 'c' });
+  assert.throws(() => retarget(fan, 'third', 'b'));
+});
+
+test('action and trigger outputs support names, handoffs and legacy defaults', () => {
+  for (const kind of ['action', 'trigger']) {
+    const node = step('a', kind);
+    assert.deepEqual(paths(node), ['Next', 'Error']);
+    node.config = { primaryLabel: '  Continue ', secondaryLabel: 'Retry', secondaryHandoff: 'Send log' };
+    assert.deepEqual(paths(node), ['Continue', 'Retry']);
+    assert.deepEqual(parse({ nodes: [node], edges: [] }).nodes[0], node);
+  }
+});
 
 test('example is independent, valid, spaced and editable', () => {
   const flow = initialFlow();
