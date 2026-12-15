@@ -22,6 +22,9 @@ person approves (squash-merges), requests changes or rejects (closes) them from 
     - No new dependencies
     ```
 - If changes are requested, push more commits to the same branch; don't open a new PR.
+  - Labelled `needs-rebase` (the PR conflicts with `main`): merge `origin/main` into the branch (or rebase, but
+    never force-push over someone else's commits), resolve the conflicts, rerun the checks below and push to the
+    same branch.
 
 ## Before opening a PR
 
