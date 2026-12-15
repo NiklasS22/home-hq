@@ -11,19 +11,19 @@ import { onOpenReview, takePendingReview } from '../agentNeed';
 import { api } from '../auth';
 import type { MergeState, Proposal, ReviewsData } from '../types';
 import './ReviewCard.css';
+import { isDraft, reviewLists, type Filter } from './reviewFilters';
 
 /**
  * pending: waiting for a decision. open: everything not merged or closed yet, so pull requests with
  * changes requested stay visible while the agent works on them. all: including merged and rejected.
  */
-type Filter = 'pending' | 'open' | 'all';
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'pending', label: 'Pending' },
   { id: 'open', label: 'Open' },
+  { id: 'drafts', label: 'Drafts' },
   { id: 'all', label: 'All' },
 ];
 const FILTER_KEY = 'hq.review.filter';
-const isOpen = (p: Proposal) => p.status === 'pending' || p.status === 'changes_requested';
 type Decision = Proposal['status'];
 /** The server also sends the PR's base branch for GitHub data. */
 type LiveProposal = Proposal & { base?: string };
@@ -73,22 +73,22 @@ export function ReviewCard() {
   const [filter, setFilterState] = useState<Filter>(() => {
     try {
       const f = localStorage.getItem(FILTER_KEY);
-      return FILTERS.some((x) => x.id === f) ? (f as Filter) : 'pending';
+      return f === 'open' || f === 'all' ? f : 'pending';
     } catch { return 'pending'; }
   });
   const setFilter = (f: Filter) => {
     setFilterState(f);
-    try { localStorage.setItem(FILTER_KEY, f); } catch { /* storage blocked */ }
+    try { localStorage.setItem(FILTER_KEY, f === 'drafts' ? 'pending' : f); } catch { /* storage blocked */ }
   };
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     const n = takePendingReview();
     return n == null ? null : String(n);
   });
   const [auto, setAuto] = useState(false);
-  // Agent HQ's PR bubble: select that PR (pending PRs are in every filter).
+  // Agent HQ links point to ready proposals, even when viewing Drafts.
   useEffect(() => onOpenReview(() => {
     const n = takePendingReview();
-    if (n != null) { setSelectedId(String(n)); setAuto(false); }
+    if (n != null) { setFilterState('pending'); setSelectedId(String(n)); setAuto(false); }
   }), []);
   const [busy, setBusy] = useState(false);
   // Proposals decided in this session, kept in the "Pending" view so their result and Undo stay visible.
@@ -98,19 +98,11 @@ export function ReviewCard() {
   const proposals = useMemo(() => data?.proposals ?? [], [data]);
   const live = data?.source === 'github';
   const canDecide = data?.canDecide !== false;
-  const pendingCount = proposals.filter((p) => p.status === 'pending').length;
-  const openCount = proposals.filter(isOpen).length;
-  const counts: Record<Filter, number> = { pending: pendingCount, open: openCount, all: proposals.length };
-  const list = useMemo(() => {
-    if (filter === 'all') return proposals;
-    const keep = filter === 'open' ? isOpen : (p: Proposal) => p.status === 'pending';
-    return proposals.filter((p) => keep(p) || touched.has(p.id));
-  }, [filter, proposals, touched]);
-
-  const recent = useMemo(
-    () => (list.length > 0 ? [] : [...proposals].sort((a, b) => lastActivity(b) - lastActivity(a)).slice(0, RECENT_MAX)),
-    [list.length, proposals],
-  );
+  const { counts, list, recent } = useMemo(() => {
+    const groups = reviewLists(proposals, filter, touched);
+    return { ...groups, recent: groups.recent.sort((a, b) => lastActivity(b) - lastActivity(a)).slice(0, RECENT_MAX) };
+  }, [proposals, filter, touched]);
+  const { pending: pendingCount, open: openCount } = counts;
   const pickRecent = (id: string) => {
     setFilter('all');
     setSelectedId(id);
@@ -144,6 +136,7 @@ export function ReviewCard() {
   };
 
   const send = async (p: Proposal, path: string, body: object) => {
+    if (isDraft(p)) return;
     setBusy(true);
     try {
       const updated = await api<Proposal>(`/api/reviews/${encodeURIComponent(p.id)}/${path}`, {
@@ -184,7 +177,7 @@ export function ReviewCard() {
             className={`rv-filter-btn ${filter === f.id ? 'is-on' : ''}`}
             aria-pressed={filter === f.id}
             onClick={() => setFilter(f.id)}
-            title={f.id === 'open' ? 'Pending and changes requested: everything not merged or closed' : undefined}
+            title={f.id === 'open' ? 'Pending and changes requested' : f.id === 'all' ? 'Review history excluding active drafts' : undefined}
           >
             {f.label}
             {data && <span className="rv-filter-count">{counts[f.id]}</span>}
@@ -246,7 +239,7 @@ export function ReviewCard() {
           <div className="rv-empty">
             <ClipboardCheck size={28} />
             <p>
-              {filter === 'open'
+              {filter === 'drafts' ? 'No draft pull requests.' : filter === 'open'
                 ? 'No open pull requests.'
                 : live ? 'No pull requests waiting for review.' : 'Nothing to review. Agents are still working.'}
             </p>
@@ -255,7 +248,7 @@ export function ReviewCard() {
               <button type="button" className="btn btn-ghost" onClick={() => setFilter('open')}>
                 Show {openCount} open (changes requested)
               </button>
-            ) : filter !== 'all' && proposals.length > 0 && (
+            ) : filter !== 'all' && counts.all > 0 && (
               <button type="button" className="btn btn-ghost" onClick={() => setFilter('all')}>Show all proposals</button>
             )}
           </div>
@@ -477,8 +470,8 @@ function Slide(props: {
       <div className="rv-title-row">
         {p.number !== undefined && <span className="rv-num mono">#{p.number}</span>}
         <h3 className="rv-title" title={p.title}>{p.title}</h3>
-        {p.draft && <span className="chip" title="Draft pull request: still being built">Draft</span>}
-        <span className={`chip ${st.chip}`}>{st.label}</span>
+        {isDraft(p) ? <span className="chip" title="Still being built">Draft</span>
+          : <span className={`chip ${st.chip}`}>{st.label}</span>}
         {ms && (
           <span className={`chip ${ms.chip}`} title={ms.title}>
             {p.mergeState === 'dirty' && <AlertTriangle size={11} />}
@@ -561,7 +554,7 @@ function Slide(props: {
         </pre>
       )}
 
-      {p.status !== 'pending' && (
+      {!isDraft(p) && p.status !== 'pending' && (
         <div className={`rv-decision rv-st-${p.status}`}>
           <div>
             <b>{st.label}</b>
@@ -586,7 +579,8 @@ function Slide(props: {
         </div>
       )}
 
-      {(p.status === 'pending' || p.status === 'changes_requested') && (
+      {isDraft(p) && <p className="muted">Review actions become available when the author marks this pull request ready.</p>}
+      {!isDraft(p) && (p.status === 'pending' || p.status === 'changes_requested') && (
         compose ? (
           <div className="rv-compose">
             <label className="rv-compose-label" htmlFor={`rv-c-${p.id}`}>
