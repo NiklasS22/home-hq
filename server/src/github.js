@@ -62,11 +62,10 @@ function clearCache() {
 }
 
 // ---------- connections ----------
-// Node's fetch (undici) negotiates HTTP/2 with api.github.com and sends every request over one long-lived
-// session; when a home router's NAT drops it while idle, requests on it fail or hang until the timeout.
-// HTTP/1.1 with a short keep-alive never leaves a connection idle long enough for that, and one bad socket
-// fails one request. undici's Agent class is only reachable through the global dispatcher, which exists after a
-// first fetch; without it requests use Node's default dispatcher.
+// Node's fetch (undici) negotiates HTTP/2 with api.github.com and multiplexes a whole refresh over one session,
+// so one broken connection fails every request in flight. HTTP/1.1 connections confine a failure to one request.
+// undici's Agent class is only reachable through the global dispatcher, which exists after a first fetch;
+// without it requests use Node's default dispatcher.
 let Agent = null;
 let agent;
 
