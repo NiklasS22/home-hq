@@ -7,9 +7,16 @@
 
 const CACHE_MS = 20_000;
 const CACHE_MAX = 600;
-const TIMEOUT_MS = 15_000;
+/** Reads are retried, so a hung connection costs one short timeout instead of failing the refresh. */
+const READ_TIMEOUT_MS = 8_000;
+const WRITE_TIMEOUT_MS = 15_000;
 /** Per-PR extras (file preview, commits): a slow one degrades only that PR. */
 const ITEM_TIMEOUT_MS = 8_000;
+const READ_RETRIES = 2;
+const RETRY_BACKOFF_MS = [300, 1_000];
+const RETRY_STATUS = new Set([502, 503, 504]);
+/** Consecutive failed background refreshes before a card shows a warning. */
+const WARN_AFTER = 2;
 const CONCURRENCY = 6;
 /** Card data younger than this is served without starting a refresh. */
 const FRESH_MS = 10_000;
@@ -54,11 +61,53 @@ function clearCache() {
   for (const [url, e] of cache) if (!e.keep) cache.delete(url);
 }
 
+// ---------- connections ----------
+// Node's fetch (undici) negotiates HTTP/2 with api.github.com and multiplexes a whole refresh over one session,
+// so one broken connection fails every request in flight. HTTP/1.1 connections confine a failure to one request.
+// undici's Agent class is only reachable through the global dispatcher, which exists after a first fetch;
+// without it requests use Node's default dispatcher.
+let Agent = null;
+let agent;
+
+function newAgent() {
+  try { return new Agent({ allowH2: false, keepAliveTimeout: 2_000, keepAliveMaxTimeout: 5_000 }); } catch { return undefined; }
+}
+
+export const connectionsReady = fetch('data:,')
+  .then((r) => r.arrayBuffer())
+  .then(() => {
+    const A = globalThis[Symbol.for('undici.globalDispatcher.2')]?.constructor;
+    if (typeof A === 'function' && A.name === 'Agent') { Agent = A; agent = newAgent(); }
+  })
+  .catch(() => {});
+
+/** After a network failure: new requests get fresh connections; in-flight ones on the old agent finish or time out. */
+function renewAgent(used) {
+  if (!Agent || used !== agent) return;
+  agent = newAgent();
+  used?.close().catch(() => {});
+}
+
+/** "fetch failed (ECONNRESET: other side closed)": the cause chain's codes and messages, never headers or tokens. */
+export function networkReason(err) {
+  if (err?.name === 'TimeoutError') return 'timeout';
+  const parts = [];
+  for (let e = err?.cause, depth = 0; e && depth < 3; e = e.cause, depth++) {
+    const inner = e instanceof AggregateError && e.errors?.[0] ? e.errors[0] : e;
+    parts.push([inner.code, inner.message].filter(Boolean).join(': '));
+  }
+  const detail = parts.filter(Boolean).join(' <- ').slice(0, 200);
+  return detail ? `${err?.message ?? 'fetch failed'} (${detail})` : (err?.message ?? 'fetch failed');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /**
  * Calls the GitHub API. `path` is relative to /repos/{owner}/{name} unless it starts with "/".
  * `ttl: Infinity` marks the response immutable. `read: true` is a non-GET that changes nothing (GraphQL queries).
+ * GETs and reads are retried on network errors and 502/503/504; writes never are (a merge may have gone through).
  */
-async function gh(path, { method = 'GET', body, ttl = CACHE_MS, timeout = TIMEOUT_MS, read = false, accept } = {}) {
+async function gh(path, { method = 'GET', body, ttl = CACHE_MS, timeout, read = false, accept } = {}) {
   const c = conf();
   if (!githubConfigured()) throw httpError(503, 'GitHub is not configured');
   const url = path.startsWith('/') ? `${c.api}${path}` : `${c.api}/repos/${c.repo}${path ? `/${path}` : ''}`;
@@ -69,18 +118,39 @@ async function gh(path, { method = 'GET', body, ttl = CACHE_MS, timeout = TIMEOU
     'User-Agent': 'home-hq',
   };
   const isGet = method === 'GET';
+  const idempotent = isGet || read;
+  const retries = idempotent ? READ_RETRIES : 0;
+  timeout ??= idempotent ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
   const hit = isGet ? cache.get(url) : undefined;
   if (hit && Date.now() - hit.at < ttl) return hit.data;
   if (hit?.etag) headers['If-None-Match'] = hit.etag;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   let res;
-  try {
-    res = await fetch(url, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout),
-    });
-  } catch (err) {
-    throw httpError(502, `GitHub unreachable: ${err.name === 'TimeoutError' ? 'timeout' : err.message}`);
+  for (let attempt = 0; ; attempt++) {
+    const used = agent;
+    try {
+      res = await fetch(url, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout),
+        dispatcher: used,
+      });
+    } catch (err) {
+      const reason = networkReason(err);
+      renewAgent(used);
+      if (attempt < retries) {
+        console.error(`[github] ${method} ${path.split('?')[0]} failed, retrying: ${reason}`);
+        await sleep(RETRY_BACKOFF_MS[attempt] ?? 1_000);
+        continue;
+      }
+      throw Object.assign(httpError(502, `GitHub unreachable: ${reason}`), { transient: true });
+    }
+    if (attempt < retries && RETRY_STATUS.has(res.status)) {
+      console.error(`[github] ${method} ${path.split('?')[0]} answered ${res.status}, retrying`);
+      await res.arrayBuffer().catch(() => {});
+      await sleep(RETRY_BACKOFF_MS[attempt] ?? 1_000);
+      continue;
+    }
+    break;
   }
 
   if (isGet && res.status === 304 && hit) {
@@ -95,7 +165,7 @@ async function gh(path, { method = 'GET', body, ttl = CACHE_MS, timeout = TIMEOU
     let msg = (data && typeof data === 'object' && data.message) || res.statusText || 'request failed';
     if (res.status === 401) msg = 'GitHub rejected the token (401). Check GITHUB_TOKEN.';
     else if (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0') msg = 'GitHub rate limit reached, try again later';
-    throw httpError(res.status, msg);
+    throw Object.assign(httpError(res.status, msg), { transient: RETRY_STATUS.has(res.status) });
   }
   if (isGet) remember(url, { at: Date.now(), etag: res.headers.get('etag'), data, keep: ttl === Infinity });
   else if (!read) clearCache();
@@ -130,34 +200,53 @@ export async function mapLimit(items, limit, fn) {
  * Stale-while-revalidate holder for one expensive result. `get()` answers from the last good value (starting a
  * refresh when it is older than `freshMs`) and only waits when there is none yet. Concurrent refreshes share one run.
  */
-export function swr(load, { freshMs = FRESH_MS, onError } = {}) {
+export function swr(load, { freshMs = FRESH_MS, onError, warnAfter = WARN_AFTER } = {}) {
   let value;
   let at = 0;
   let error = null;
+  let failures = 0;
   let inflight = null;
+  let rerun = false;
+  /** Bumped by reset(): a refresh started before it must not write its result back. */
+  let generation = 0;
+  const background = () => refresh().catch((err) => onError?.(err));
   const refresh = () => {
+    const gen = generation;
     inflight ??= (async () => {
       try {
-        value = await load();
+        const v = await load();
+        if (gen !== generation) return v;
+        value = v;
         at = Date.now();
         error = null;
+        failures = 0;
         return value;
       } catch (err) {
-        error = err;
+        if (gen === generation) { error = err; failures++; }
         throw err;
       } finally {
-        inflight = null;
+        if (gen === generation) {
+          inflight = null;
+          if (rerun) { rerun = false; background(); }
+        }
       }
     })();
     return inflight;
   };
   return {
+    /** `error` is set only after `warnAfter` consecutive failed refreshes, so a single blip shows no warning. */
     async get() {
       if (value === undefined) return { value: await refresh(), updating: false, error: null };
-      if (Date.now() - at >= freshMs && !inflight) refresh().catch((err) => onError?.(err));
-      return { value, updating: Boolean(inflight), error };
+      if (Date.now() - at >= freshMs && !inflight) background();
+      return { value, updating: Boolean(inflight), error: failures >= warnAfter ? error : null };
     },
     refresh,
+    /** Refreshes in the background after a write; a refresh already running started too early, so one more follows it. */
+    invalidate() {
+      at = 0;
+      if (inflight) rerun = true;
+      else background();
+    },
     /** The last good value without waiting (undefined before the first load); starts a refresh when stale. */
     peek() {
       if ((value === undefined || Date.now() - at >= freshMs) && !inflight) refresh().catch((err) => onError?.(err));
@@ -165,7 +254,7 @@ export function swr(load, { freshMs = FRESH_MS, onError } = {}) {
     },
     /** Replaces the cached value without a fetch (after a write) and marks it stale. */
     update(fn) { if (value !== undefined) value = fn(value); at = 0; },
-    reset() { value = undefined; at = 0; error = null; },
+    reset() { generation++; value = undefined; at = 0; error = null; failures = 0; inflight = null; rerun = false; },
   };
 }
 
@@ -468,7 +557,8 @@ async function viaGraphql(gq, rest) {
     try {
       return await gq();
     } catch (err) {
-      if (err.status === 503) throw err;
+      // Network errors and GitHub outages would hit REST as well; only a refused GraphQL switches to REST.
+      if (err.status === 503 || err.transient) throw err;
       console.error(`[github] GraphQL failed, using REST: ${err.status ?? ''} ${err.message}`);
       graphqlOffUntil = Date.now() + 10 * 60_000;
     }
@@ -581,9 +671,17 @@ async function openPr(n) {
   return pr;
 }
 
+/** After a write: both cards reload from GitHub so a merge shows in the Git graph at once. */
+function refreshAfterWrite() {
+  clearCache();
+  reviews.invalidate();
+  git.invalidate();
+}
+
 async function finish(n) {
   const item = await loadOne(n);
   patchReviews(item);
+  refreshAfterWrite();
   return item;
 }
 
@@ -654,7 +752,7 @@ export async function updateBranch(number, expectedSha) {
     if (err.status === 422 || err.status === 409) throw httpError(409, `cannot update branch: ${err.message}`);
     throw err;
   }
-  for (const ms of [2_000, 6_000]) later(ms, () => { clearCache(); reviews.refresh().catch(() => {}); });
+  for (const ms of [2_000, 6_000]) later(ms, refreshAfterWrite);
   return finish(n);
 }
 
