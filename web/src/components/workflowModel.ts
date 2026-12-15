@@ -35,7 +35,7 @@ export function paths(n: FlowNode): [string, string] {
     return [c.primaryLabel?.trim() || (decision ? 'Yes' : 'Next'),
       c.secondaryLabel?.trim() || (decision ? 'No' : 'Error')];
   }
-  return ['Next', 'Error'];
+  return [c.primaryLabel?.trim() || 'Next', c.secondaryLabel?.trim() || 'Error'];
 }
 
 export function initialFlow(): Flow {
@@ -162,6 +162,14 @@ export function parseFlow(raw: string): Flow {
 
 export function connect(flow: Flow, edge: FlowEdge): Flow {
   const edges = [...flow.edges, edge];
+  validateConnections(flow.nodes, edges);
+  return { nodes: flow.nodes, edges };
+}
+
+/** Rewire one destination without changing sibling routes or the port identity. */
+export function retarget(flow: Flow, id: string, to: string): Flow {
+  if (!flow.edges.some(e => e.id === id)) throw new Error('Unknown connection.');
+  const edges = flow.edges.map(edge => edge.id === id ? { ...edge, to } : edge);
   validateConnections(flow.nodes, edges);
   return { nodes: flow.nodes, edges };
 }

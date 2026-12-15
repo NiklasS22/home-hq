@@ -107,7 +107,8 @@ export function WorkflowInspector({ node, update }: { node: FlowNode; update: (p
     }
     return f;
   });
-  const extra = Object.keys(node.config).filter(key => !standard.some(field => field.key === key))
+  const outputFields = ['primaryLabel', 'secondaryLabel', 'primaryHandoff', 'secondaryHandoff'];
+  const extra = Object.keys(node.config).filter(key => !outputFields.includes(key) && !standard.some(field => field.key === key))
     .map(key => ({ key, label: key.replace(/([A-Z])/g, ' $1').replace(/[_-]/g, ' '), lines: 3 }));
   return (
     <div className="wfi" key={node.id}>
