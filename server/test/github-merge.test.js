@@ -187,15 +187,41 @@ test('swr serves the stale value and shares one refresh', async () => {
   assert.equal((await s.get()).value, 2);
 });
 
-test('swr keeps the last good value when a refresh fails', async () => {
+test('swr keeps the last good value and warns only after two failed refreshes in a row', async () => {
   let fail = false;
-  const s = swr(async () => { if (fail) throw new Error('down'); return 'ok'; }, { freshMs: 0, onError: () => {} });
+  const s = swr(async () => { if (fail) throw new Error('down'); return 'ok'; }, { freshMs: 60_000, onError: () => {} });
   await s.get();
   fail = true;
   await s.refresh().catch(() => {});
-  const r = await s.get();
+  let r = await s.get();
+  assert.equal(r.value, 'ok');
+  assert.equal(r.error, null);
+  await s.refresh().catch(() => {});
+  r = await s.get();
   assert.equal(r.value, 'ok');
   assert.equal(r.error.message, 'down');
+  fail = false;
+  await s.refresh();
+  await s.refresh().catch(() => {});
+  assert.equal((await s.get()).error, null);
+  fail = true;
+  await s.refresh().catch(() => {});
+  assert.equal((await s.get()).error, null);
+});
+
+test('swr invalidate runs one more refresh after one already in flight', async () => {
+  let loads = 0;
+  let release;
+  const s = swr(async () => { loads++; if (loads === 2) await new Promise((r) => { release = r; }); return loads; }, { freshMs: 60_000 });
+  await s.get();
+  const running = s.refresh();
+  s.invalidate();
+  s.invalidate();
+  release();
+  await running;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(loads, 3);
+  assert.equal((await s.get()).value, 3);
 });
 
 test('mapLimit keeps order and never runs more than the limit', async () => {
