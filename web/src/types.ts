@@ -34,7 +34,12 @@ export type Proposal = {
   external?: boolean;
   /** Pending again because of commits newer than the last changes-requested comment. */
   revised?: boolean;
+  /** Open PRs only: behind = main moved on without conflicts, dirty = conflicts, unknown = GitHub still computing. */
+  mergeState?: MergeState | null;
+  /** Labelled needs-rebase: the agent was asked to bring the branch up to date and resolve conflicts. */
+  needsRebase?: boolean;
 };
+export type MergeState = 'clean' | 'behind' | 'dirty' | 'blocked' | 'unstable' | 'draft' | 'unknown';
 export type ReviewsData = {
   /** 'github' = live pull requests, 'demo' = seed mock data. */
   source?: 'github' | 'demo';
@@ -44,6 +49,9 @@ export type ReviewsData = {
   /** Whether the signed-in user may approve/reject (realm role "admin"). */
   canDecide?: boolean;
   proposals: Proposal[];
+  /** The server answered from its last result and is refreshing from GitHub in the background. */
+  updating?: boolean;
+  refreshedAt?: string;
 };
 
 export type Branch = {
