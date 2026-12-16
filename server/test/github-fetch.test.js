@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, getReviews, networkReason, resetCaches, updateBranch } from '../src/github.js';
+import { configureGithub, decide, getReviews, networkReason, resetCaches, updateBranch } from '../src/github.js';
 
 const SHA = 'c'.repeat(40);
 const repo = { full_name: 'owner/home-hq' };
@@ -31,9 +31,7 @@ let calls;
 let routes;
 let logged;
 beforeEach(() => {
-  process.env.GITHUB_TOKEN = 'test-token';
-  process.env.GITHUB_REPO = 'owner/home-hq';
-  process.env.GITHUB_API = 'http://gh.test';
+  configureGithub({ token: 'test-token', repo: 'owner/home-hq', api: 'http://gh.test' });
   resetCaches();
   calls = [];
   routes = [];

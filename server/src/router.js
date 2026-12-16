@@ -140,6 +140,7 @@ export class RouterSyslog {
       this.learningSince = saved.learningSince ?? null;
       this.lastPacketAt = saved.lastPacketAt ?? null;
     } catch { /* first start */ }
+    if (this.stopped) return;
     const address = this.bindAddress ?? lanAddressFor(this.routerIp) ?? '0.0.0.0';
     this.boundTo = address;
     const sock = dgram.createSocket({ type: address.includes(':') ? 'udp6' : 'udp4', reuseAddr: false });
@@ -155,12 +156,19 @@ export class RouterSyslog {
       console.log(`[router] syslog receiver on ${address}:${this.port}, accepting packets from ${this.routerIp} only`);
     });
     this.sock = sock;
-    setInterval(() => this.save().catch((e) => console.error('[router] could not save the router log:', e.message)), 5 * 60_000).unref();
+    this.saveTimer = setInterval(() => this.save().catch((e) => console.error('[router] could not save the router log:', e.message)), 5 * 60_000).unref();
   }
 
-  stop() {
-    this.sock?.close();
+  /** Closes the socket and saves what was received. */
+  async stop() {
+    this.stopped = true;
+    clearInterval(this.saveTimer);
+    const sock = this.sock;
+    this.sock = null;
+    // Wait for the port to be released, so a reconfigured receiver can bind it again.
+    if (sock) await new Promise((resolve) => { try { sock.close(resolve); } catch { resolve(); } });
     this.listening = false;
+    if (this.configured) await this.save().catch((e) => console.error('[router] could not save the router log:', e.message));
   }
 
   onPacket(buf, rinfo) {
@@ -307,9 +315,21 @@ export class RouterSnmp {
       const cutoff = Date.now() - DAY_MS;
       for (const k of ['wan', 'lan']) this.history[k] = (saved.history?.[k] ?? []).filter((x) => Array.isArray(x) && x[0] > cutoff);
     } catch { /* first start */ }
+    this.stopped = false;
+    this.started = true;
     await this.poll();
-    setInterval(() => this.poll(), this.intervalMs).unref();
-    setInterval(() => this.save().catch((e) => console.error('[router] could not save traffic history:', e.message)), 10 * 60_000).unref();
+    if (this.stopped) return;
+    this.pollTimer = setInterval(() => this.poll(), this.intervalMs).unref();
+    this.saveTimer = setInterval(() => this.save().catch((e) => console.error('[router] could not save traffic history:', e.message)), 10 * 60_000).unref();
+  }
+
+  /** Stops polling and saves the traffic history. */
+  async stop() {
+    this.stopped = true;
+    clearInterval(this.pollTimer);
+    clearInterval(this.saveTimer);
+    if (this.started) await this.save().catch((e) => console.error('[router] could not save traffic history:', e.message));
+    this.started = false;
   }
 
   async poll() {

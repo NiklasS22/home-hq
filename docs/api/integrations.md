@@ -1,0 +1,104 @@
+# Integrations and setup API
+
+How the web app configures integrations (GitHub, Zigbee2MQTT, the router, later other home servers) and finds out
+what is left to set up. Architecture: [ADR 0003](../adr/0003-server-core-integrations.md).
+
+All routes need a Keycloak access token of an account with the realm role `user` or `admin`. Writes and `test`
+need `admin`.
+
+## Endpoints
+
+| Method | Path | Body | Returns | Role |
+| --- | --- | --- | --- | --- |
+| GET | `/api/integrations` | | `IntegrationSummary[]` | user |
+| GET | `/api/integrations/:id` | | `IntegrationDetail` | user |
+| PUT | `/api/integrations/:id` | `{ values }` | `IntegrationDetail` | admin |
+| POST | `/api/integrations/:id/test` | `{ values? }` | `TestResult` | admin |
+| DELETE | `/api/integrations/:id` | | `IntegrationDetail` (back to unconfigured) | admin |
+| GET | `/api/setup/status` | | `{ complete, items: SetupItem[] }` | user |
+
+## Types
+
+```ts
+type Category = 'core' | 'network' | 'devices' | 'development' | 'nodes';
+type Status = 'unconfigured' | 'ok' | 'warning' | 'error' | 'disabled';
+
+interface IntegrationSummary {
+  id: string; name: string; description: string; category: Category;
+  status: Status; message?: string;
+  configuredBy: 'app' | 'env' | null;   // env = set in .env, read-only in the UI
+}
+
+interface IntegrationDetail extends IntegrationSummary {
+  schema: { fields: Field[] };
+  values: Record<string, unknown>;      // secret fields: { set: boolean }
+  guide?: GuideStep[];
+}
+
+interface Field {
+  key: string; label: string;
+  type: 'text' | 'url' | 'secret' | 'number' | 'select' | 'boolean' | 'host';
+  required?: boolean; help?: string; placeholder?: string; default?: unknown;
+  options?: { value: string; label: string }[]; min?: number; max?: number;
+}
+
+interface GuideStep { title: string; body: string /* markdown */; check?: 'test' }
+
+interface TestResult { ok: boolean; message: string; details?: Record<string, unknown> }
+
+interface SetupItem {
+  id: string; title: string; description: string; done: boolean; required: boolean;
+  integration?: string; href?: string;
+}
+```
+
+## Rules
+
+- **Secrets are write-only.** GET returns `{ set: true|false }` for a secret field. In PUT and test, an omitted key
+  keeps the stored value and `null` clears it.
+- **Changing an address needs the secrets again.** When a PUT or test changes a `url` or `host` field, every stored
+  secret of that integration must be sent again (400 with `fields` otherwise), so a stored token never goes to a
+  new host.
+- **Environment variables win.** An integration with any of its variables set in `.env` shows `configuredBy: 'env'`;
+  PUT and DELETE answer 409.
+- **Saving applies at once.** A valid PUT stores the values and reconfigures the running integration; no restart.
+- **Errors.** 400 `{ error, fields? }` with a message per field key for invalid values; 404 for an unknown id; 403
+  without the admin role. `test` never throws for a failed connection: it answers `{ ok: false, message }`, and for
+  invalid values `details.fields`.
+- **Test connection** only allows `http`/`https` (`ws`/`wss` for Zigbee2MQTT), times out after a few seconds and
+  does not follow redirects to another host.
+
+## Integrations
+
+| id | Category | Fields | Environment variables |
+| --- | --- | --- | --- |
+| `github` | development | `repo`, `token` (secret), `api` | `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_API` |
+| `zigbee2mqtt` | devices | `url`, `token` (secret) | `ZIGBEE2MQTT_URL`, `ZIGBEE2MQTT_TOKEN` |
+| `router` | network | `routerIp`, `snmpCommunity` (secret), `snmpInterval`, `wanIf`, `syslogPort`, `syslogBind` | `ROUTER_IP`, `ROUTER_SNMP_COMMUNITY`, `ROUTER_SNMP_INTERVAL`, `ROUTER_WAN_IF`, `ROUTER_SYSLOG_PORT`, `ROUTER_SYSLOG_BIND` |
+
+An integration is `unconfigured` until its essential values are set: `repo` and `token` for GitHub, `url` for
+Zigbee2MQTT, an SNMP community or a syslog port for the router.
+
+## Setup status
+
+`items` starts with `admin` (an account with the `admin` role exists, `required: true`), followed by one optional
+item per integration (`required: false`, `done` when its status is `ok`). `complete` is true when every required item
+is done.
+
+## Example
+
+```http
+PUT /api/integrations/github
+Content-Type: application/json
+
+{ "values": { "repo": "octocat/home-hq", "token": "github_pat_…" } }
+```
+
+```json
+{
+  "id": "github", "name": "GitHub", "category": "development", "status": "warning",
+  "message": "Checking the connection…", "configuredBy": "app",
+  "schema": { "fields": [ { "key": "repo", "label": "Repository", "type": "text", "required": true } ] },
+  "values": { "repo": "octocat/home-hq", "token": { "set": true }, "api": "https://api.github.com" }
+}
+```

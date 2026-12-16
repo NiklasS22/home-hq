@@ -30,12 +30,15 @@ const PALETTE = ['#a78bfa', '#f59e0b', '#60a5fa', '#f472b6', '#34d399', '#fb7185
 // Branch prefixes that identify the agent that opened a PR (agents usually push with the owner's token).
 const AGENT_PREFIXES = { claude: 'Claude', codex: 'Codex', copilot: 'Copilot', cursor: 'Cursor', devin: 'Devin', agent: 'Agent' };
 
-function conf() {
-  return {
-    token: process.env.GITHUB_TOKEN ?? '',
-    repo: (process.env.GITHUB_REPO ?? '').trim(),
-    api: (process.env.GITHUB_API ?? 'https://api.github.com').replace(/\/+$/, ''),
-  };
+export const DEFAULT_API = 'https://api.github.com';
+let settings = { token: '', repo: '', api: DEFAULT_API };
+
+const conf = () => settings;
+
+/** Sets the repository and token (null = not connected) and drops everything cached for the previous ones. */
+export function configureGithub({ token = '', repo = '', api = DEFAULT_API } = {}) {
+  settings = { token: String(token ?? ''), repo: String(repo ?? '').trim(), api: String(api || DEFAULT_API).replace(/\/+$/, '') };
+  resetCaches();
 }
 
 export function githubConfigured() {
