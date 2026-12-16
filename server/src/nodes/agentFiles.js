@@ -4,9 +4,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const AGENT_FILE = 'agent.mjs';
+export const AGENT_FILE = 'homehq-node.mjs';
 /** The only files served under /node/. */
 export const SERVED_FILES = ['install.sh', 'install.ps1', AGENT_FILE];
+/** Replaced in the install scripts with the agent's SHA-256, so the scripts never need a manual hash update. */
+export const AGENT_HASH_PLACEHOLDER = '__HOMEHQ_AGENT_SHA256__';
 
 const hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -16,7 +18,7 @@ export class AgentFiles {
     this.dir = dir;
   }
 
-  /** File content, served byte for byte, or null when it does not exist (yet). */
+  /** File content as served (install scripts with the agent hash filled in), or null when it does not exist (yet). */
   async read(name) {
     if (!SERVED_FILES.includes(name)) return null;
     let buf;
@@ -24,7 +26,12 @@ export class AgentFiles {
       if (err.code === 'ENOENT') return null;
       throw err;
     }
-    return buf;
+    if (name === AGENT_FILE) return buf;
+    const text = buf.toString('utf8');
+    if (!text.includes(AGENT_HASH_PLACEHOLDER)) return buf;
+    const agent = await this.read(AGENT_FILE);
+    if (!agent) return null;
+    return Buffer.from(text.replaceAll(AGENT_HASH_PLACEHOLDER, hex(agent)), 'utf8');
   }
 
   async sha256(name) {

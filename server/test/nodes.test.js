@@ -32,9 +32,9 @@ before(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hq-nodes-'));
   agentDir = path.join(dataDir, 'node-agent');
   await fs.mkdir(agentDir);
-  await fs.writeFile(path.join(agentDir, 'install.sh'), '#!/bin/sh\necho install\n');
+  await fs.writeFile(path.join(agentDir, 'install.sh'), '#!/bin/sh\nAGENT_SHA256=__HOMEHQ_AGENT_SHA256__\n');
   await fs.writeFile(path.join(agentDir, 'install.ps1'), 'Write-Host install\n');
-  await fs.writeFile(path.join(agentDir, 'agent.mjs'), 'console.log("agent")\n');
+  await fs.writeFile(path.join(agentDir, 'homehq-node.mjs'), 'console.log("agent")\n');
   const config = loadBootstrap({ DATA_DIR: dataDir, WORKSPACE_DIR: dataDir, PROBE_SERVICES: 'false', NODE_AGENT_DIR: agentDir });
   built = await createApp({
     config, authenticate: fakeAuth, now: () => clock,
@@ -110,12 +110,15 @@ test('pairings: admin only, code format, install commands with checksum, at most
   const p = await pair();
   assert.match(p.code, /^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
   assert.equal(Date.parse(p.expiresAt) - clock, 10 * MIN);
-  const sh = crypto.createHash('sha256').update('#!/bin/sh\necho install\n').digest('hex');
+  const agentSha = crypto.createHash('sha256').update('console.log("agent")\n').digest('hex');
+  const sh = crypto.createHash('sha256').update(`#!/bin/sh\nAGENT_SHA256=${agentSha}\n`).digest('hex');
   assert.ok(p.commands.debian.includes(`echo "${sh}  /tmp/homehq-node.sh" | sha256sum -c -`));
   assert.ok(p.commands.debian.endsWith(`--hub ${HUB} --code ${p.code}`));
   assert.ok(p.commands.windows.includes(`-Hub ${HUB} -Code ${p.code}`));
   const served = await call('GET', '/node/install.sh');
-  assert.equal(crypto.createHash('sha256').update(served.text).digest('hex'), sh);
+  assert.equal(served.text, `#!/bin/sh\nAGENT_SHA256=${agentSha}\n`, 'placeholder replaced with the agent hash');
+  assert.equal(crypto.createHash('sha256').update(served.text).digest('hex'), sh, 'command hash covers the script as served');
+  assert.equal((await call('GET', '/node/homehq-node.mjs')).text, 'console.log("agent")\n');
   assert.equal((await call('GET', '/node/package.json')).status, 404);
   assert.equal((await call('GET', '/node/..%2F..%2Fsettings.key')).status, 404);
 
