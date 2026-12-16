@@ -30,7 +30,9 @@ Nothing to install first: no Docker, no VM, not even Node.js.
    powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1 -StartAtLogon
    ```
    It puts a **Start Home HQ** icon on the desktop and starts Home HQ whenever you log on to Windows.
-3. Double-click **Start Home HQ**. The first start downloads what is missing (about 1 GB, a few minutes), then opens the dashboard. Click **Register** to create your account, then make it admin once with **Promote user to admin...** in the Home HQ launcher (the "Home HQ" icon).
+3. Double-click **Start Home HQ**. The first start downloads what is missing (about 1 GB, a few minutes), then opens the dashboard on a **Welcome** page. The start window shows a one-time **setup code** (the browser gets it too); enter it, create your admin account and sign in. A short checklist then shows what to connect next (GitHub, Zigbee, router: all optional, all set up in the app). Closed the window before using the code? Click **New setup code** in the Home HQ launcher (the "Home HQ" icon).
+
+The setup code is stored only as a hash in `server/data/first-run.json`, works once, is refused after 5 wrong tries from one address (20 overall) per 15 minutes, and the welcome page closes for good as soon as an admin exists. Neither the code nor the password is written to a log.
 
 Router, Zigbee and GitHub are optional and not needed to start; set them up later (see [Optional integrations](#optional-integrations-any-time-later)).
 
@@ -81,6 +83,8 @@ User access goes through the Keycloak client `home-hq-users`, a service account 
 ### Optional integrations (any time later)
 
 None of these is needed to run Home HQ. All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
+
+These scripts are optional: the first start creates the admin in the browser, and **Setup → GitHub** connects GitHub in the app (with the exact token permissions and a prefilled token link).
 
 1. **Admin user** – `create-admin.ps1` creates a user in realm `home` with the `admin` and `user` roles (needed to approve/merge PRs) and the realm-management roles `manage-users`/`view-users`, so the **Manage users** link in the user menu opens the home realm's admin console. To promote the account you already registered: `create-admin.ps1 -Username <name> -PromoteOnly`. Sign out and in again afterwards.
 2. **GitHub** – `setup-github.ps1` asks for the repo (default `NiklasS22/home-hq`) and a token (hidden input), saves `GITHUB_REPO`/`GITHUB_TOKEN` in `.env` and checks read access. It prints a link to create a fine-grained token with the right permissions prefilled (contents, pull requests, issues: write; checks, metadata: read). Select **only the home-hq repository** and an expiry date.
