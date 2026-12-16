@@ -3,8 +3,8 @@
 How the web app configures integrations (GitHub, Zigbee2MQTT, the router, later other home servers) and finds out
 what is left to set up. Architecture: [ADR 0003](../adr/0003-server-core-integrations.md).
 
-All routes need a Keycloak access token of an account with the realm role `user` or `admin`. Writes and `test`
-need `admin`.
+All routes need a Keycloak access token of an account with the realm role `user` or `admin`. Writes, `test` and
+checks need `admin`.
 
 ## Endpoints
 
@@ -14,6 +14,7 @@ need `admin`.
 | GET | `/api/integrations/:id` | | `IntegrationDetail` | user |
 | PUT | `/api/integrations/:id` | `{ values }` | `IntegrationDetail` | admin |
 | POST | `/api/integrations/:id/test` | `{ values? }` | `TestResult` | admin |
+| POST | `/api/integrations/:id/checks/:check` | `{ values? }` | `CheckResult` | admin |
 | DELETE | `/api/integrations/:id` | | `IntegrationDetail` (back to unconfigured) | admin |
 | GET | `/api/setup/status` | | `{ complete, items: SetupItem[] }` | user |
 
@@ -42,7 +43,19 @@ interface Field {
   options?: { value: string; label: string }[]; min?: number; max?: number;
 }
 
-interface GuideStep { title: string; body: string /* markdown */; check?: 'test' }
+interface GuideStep {
+  title: string; body: string /* markdown */;
+  check?: string;   // 'test' = Test connection; any other value = POST .../checks/:check
+  watch?: number;   // seconds: re-run the check this often while it is pending
+}
+
+interface CheckResult {
+  ok: boolean; message: string;
+  pending?: boolean;                 // not failed, still waiting (e.g. for the first log line)
+  details?: Record<string, unknown>;
+  fill?: Record<string, unknown>;    // suggested form values; applied only when the owner accepts them
+  command?: string;                  // one command to copy and run, e.g. in an administrator PowerShell
+}
 
 interface TestResult { ok: boolean; message: string; details?: Record<string, unknown> }
 
@@ -65,6 +78,10 @@ interface SetupItem {
 - **Errors.** 400 `{ error, fields? }` with a message per field key for invalid values; 404 for an unknown id; 403
   without the admin role. `test` never throws for a failed connection: it answers `{ ok: false, message }`, and for
   invalid values `details.fields`.
+- **Guide step checks** are read-only probes named by a guide step (adapter `checks[id](values)`); unsaved values
+  are merged like in `test`, invalid ones answer `{ ok: false, details.fields }`, an unknown check is 404. The web app
+  runs a step's check when the step opens. The API never runs elevated: anything that needs administrator rights is
+  returned as a `command` for the owner.
 - **Test connection** only allows `http`/`https` (`ws`/`wss` for Zigbee2MQTT), times out after a few seconds and
   does not follow redirects to another host.
 

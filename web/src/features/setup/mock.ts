@@ -1,5 +1,5 @@
 import { secretPresent, toPayload, validate } from '../../ui/formModel';
-import type { IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
+import type { CheckResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
 
 /**
  * Preview data for development, used only while the server has no /api/integrations (it answers 404).
@@ -48,24 +48,23 @@ const seed = (): IntegrationDetail[] => [
     message: 'SNMP answers, but no log lines arrived yet.',
     schema: {
       fields: [
-        { key: 'host', label: 'Router address', type: 'host', required: true, placeholder: '192.168.1.1',
-          help: 'The IP address you use to open the router\'s settings page.' },
+        { key: 'routerIp', label: 'Router address', type: 'host', required: true, default: '192.168.1.1', placeholder: '192.168.1.1',
+          help: 'IP address of the router. Only syslog packets from it are accepted.' },
         { key: 'snmpCommunity', label: 'SNMP community', type: 'secret',
-          help: 'The read-only "community" you set in the router\'s SNMP settings. Leave empty to skip traffic data.' },
-        { key: 'snmpInterval', label: 'Check every (seconds)', type: 'number', min: 30, max: 300, default: 60 },
-        { key: 'syslog', label: 'Receive the router\'s log', type: 'boolean', default: true },
-        { key: 'syslogPort', label: 'Log port', type: 'number', min: 1, max: 65535, default: 514,
-          help: 'Keep 514 unless your router lets you pick another port and 514 is taken.' },
-        { key: 'wanInterface', label: 'Internet interface', type: 'select',
-          options: [{ value: 'auto', label: 'Find automatically' }, { value: 'eth0', label: 'eth0' }, { value: 'ppp0', label: 'ppp0' }],
-          default: 'auto', required: true },
+          help: 'Read-only SNMP v2c community from the router. Empty = SNMP off.' },
+        { key: 'snmpInterval', label: 'Poll every (seconds)', type: 'number', min: 30, max: 300, default: 60 },
+        { key: 'wanIf', label: 'WAN interface', type: 'text', placeholder: 'ppp0', help: 'Interface name used as WAN. Empty = picked automatically.' },
+        { key: 'syslogPort', label: 'Syslog UDP port', type: 'number', min: 1, max: 65535, placeholder: '514',
+          help: 'Port the router sends its log to. Empty = receiver off.' },
       ],
     },
-    values: { host: '192.168.1.1', snmpCommunity: { set: true }, snmpInterval: 60, syslog: true, syslogPort: 514, wanInterface: 'auto' },
+    values: { routerIp: '192.168.1.1', snmpCommunity: { set: true }, snmpInterval: 60, wanIf: null, syslogPort: 514 },
     guide: [
-      { title: 'Turn on SNMP in the router', body: 'Router settings → **Advanced → System tools → SNMP**: turn the SNMP agent on and set a long random read-only community. Keep SNMP from the internet (WAN) off.' },
-      { title: 'Send the log to this PC', body: 'Router settings → **System log → Log settings**: send the log to this PC\'s IP address on port 514.' },
-      { title: 'Enter the details and test', body: 'Fill in the address and community below and click **Test connection**.', check: 'test' },
+      { title: 'Find the router', body: 'Home HQ looks up this PC\'s default gateway and checks that it answers.', check: 'router' },
+      { title: 'Turn on SNMP (read-only)', body: 'Router settings → **Advanced → System tools → SNMP**: turn the SNMP agent on and set a long random read-only community. Keep SNMP from the internet (WAN) off.', check: 'snmp' },
+      { title: 'Optional: allow the router log through the Windows Firewall', body: 'Home HQ shows whether the rule is there and gives the command to add it.', check: 'firewall' },
+      { title: 'Optional: send the router log here', body: 'Router settings → **System log → Log settings**: send the log to this PC\'s IP address on port 514.', check: 'syslog', watch: 5 },
+      { title: 'Test and save', body: 'Click **Test connection**, then **Save**.', check: 'test' },
     ],
   },
 ];
@@ -105,6 +104,22 @@ export const previewIntegrations = {
     return missing.length
       ? { ok: false, message: `Preview: fill in ${missing.map((f) => f.label).join(', ')} first.` }
       : { ok: true, message: 'Preview: the values look right. Nothing was contacted.', details: { checked: toPayload(d.schema.fields, merged) } };
+  },
+  /** Canned answers that show every kind of check result; nothing is contacted. */
+  check(id: string, check: string, values?: Record<string, unknown>): CheckResult {
+    find(id);
+    switch (check) {
+      case 'router':
+        return values?.routerIp === '192.168.0.1'
+          ? { ok: true, message: 'Preview: the router at 192.168.0.1 answers; this PC is 192.168.0.23 in its network.' }
+          : { ok: false, message: 'Preview: this PC\'s default gateway is 192.168.0.1, which is usually the router.', fill: { routerIp: '192.168.0.1' } };
+      case 'snmp': return { ok: false, message: 'Preview: no community yet. Press Use this for a random one.', fill: { snmpCommunity: 'preview-only-value' } };
+      case 'firewall':
+        return { ok: false, message: 'Preview: there is no firewall rule yet. Run this in an administrator PowerShell, then check again.',
+          command: "New-NetFirewallRule -DisplayName 'Home HQ router syslog' -Direction Inbound -Action Allow -Protocol UDP -LocalPort 514 -RemoteAddress 192.168.0.1 -Profile Any" };
+      case 'syslog': return { ok: false, pending: true, message: 'Preview: listening on 192.168.0.23:514. Waiting for the router\'s first log line…' };
+      default: return { ok: false, message: `Preview: no check "${check}".` };
+    }
   },
   remove(id: string): IntegrationDetail {
     const d = find(id);
