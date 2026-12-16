@@ -20,7 +20,9 @@ export const CATEGORIES = ['core', 'network', 'devices', 'development', 'nodes']
  * @property {(values: object) => string|null} [validate] cross-field check on complete values
  * @property {() => { status: string, message?: string }} status live state, used when configured
  * @property {(values: object) => boolean} isConfigured whether these effective values turn the integration on
- * @property {(values: object) => Promise<{ ok: boolean, message: string, details?: object }>} test
+ * @property {(values: object) => Promise<{ ok: boolean, message: string, checks?: object[], details?: object }>} test
+ * @property {{ networks: () => { id: string, label: string }[], run: (networks: string[]) => Promise<object> }} [discover]
+ *   opt-in search of the local network for the service (see integrations/discovery.js)
  * @property {(values: object) => Promise<void>} configure apply effective values (stop, rebuild, start)
  * @property {() => Promise<void>} start
  * @property {() => Promise<void>} stop
@@ -183,6 +185,20 @@ export class IntegrationRegistry {
     } catch (err) {
       return { ok: false, message: err.message || 'Test failed' };
     }
+  }
+
+  /** Networks the user can let an integration search; 404 when it has no search. */
+  discoveryOptions(id) {
+    const a = this.get(id);
+    if (!a.discover) throw notFound(`${id}/discover`);
+    return { networks: a.discover.networks() };
+  }
+
+  /** Searches the chosen networks; found entries carry `values` to put into the settings form. */
+  discover(id, networks) {
+    const a = this.get(id);
+    if (!a.discover) throw notFound(`${id}/discover`);
+    return a.discover.run(networks);
   }
 
   /** Configures one adapter from its effective values; a failure is shown as its status, not thrown. */
