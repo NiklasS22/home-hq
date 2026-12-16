@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import './ui/ui.css';
 import App from './App';
 import { initAuth, keycloak } from './lib/auth';
 import { ApiError } from './lib/http';

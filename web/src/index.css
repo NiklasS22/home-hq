@@ -19,6 +19,16 @@
   --bad: #f87171;
   --info: #60a5fa;
   --violet: #a78bfa;
+  /* Tinted backgrounds and borders for status colours (chips, callouts, pills). */
+  --ok-soft: rgba(52, 211, 153, 0.1);
+  --ok-line: rgba(52, 211, 153, 0.3);
+  --warn-soft: rgba(245, 158, 11, 0.1);
+  --warn-line: rgba(245, 158, 11, 0.3);
+  --bad-soft: rgba(248, 113, 113, 0.1);
+  --bad-line: rgba(248, 113, 113, 0.3);
+  --info-soft: rgba(96, 165, 250, 0.1);
+  --info-line: rgba(96, 165, 250, 0.3);
+  --focus: 0 0 0 2px rgba(45, 212, 191, 0.45);
   --radius: 14px;
   --radius-sm: 8px;
   --mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -57,6 +67,7 @@ button { font: inherit; color: inherit; }
 }
 .btn:hover { border-color: var(--border-strong); background: #16304b; text-decoration: none; }
 .btn:disabled { opacity: 0.5; cursor: default; }
+.btn:focus-visible, .tab:focus-visible, .seg-btn:focus-visible { outline: none; box-shadow: var(--focus); }
 .btn-accent { background: var(--accent-soft); color: var(--accent); border-color: rgba(45, 212, 191, 0.3); }
 .btn-accent:hover { background: rgba(45, 212, 191, 0.2); }
 .btn-solid { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -71,14 +82,15 @@ button { font: inherit; color: inherit; }
   border-radius: 999px; font-size: 12px; font-weight: 600;
   background: var(--card-2); color: var(--text-2); border: 1px solid var(--border);
 }
-.chip-ok { color: var(--ok); background: rgba(52, 211, 153, 0.1); border-color: rgba(52, 211, 153, 0.3); }
-.chip-warn { color: var(--warn); background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.3); }
-.chip-bad { color: var(--bad); background: rgba(248, 113, 113, 0.1); border-color: rgba(248, 113, 113, 0.3); }
-.chip-info { color: var(--info); background: rgba(96, 165, 250, 0.1); border-color: rgba(96, 165, 250, 0.3); }
+.chip-ok { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-line); }
+.chip-warn { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-line); }
+.chip-bad { color: var(--bad); background: var(--bad-soft); border-color: var(--bad-line); }
+.chip-info { color: var(--info); background: var(--info-soft); border-color: var(--info-line); }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--muted); }
 .dot-ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .dot-warn { background: var(--warn); }
 .dot-bad { background: var(--bad); }
+.dot-info { background: var(--info); }
 
 /* ---------- card ---------- */
 .card {

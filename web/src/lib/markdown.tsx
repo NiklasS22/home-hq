@@ -180,6 +180,8 @@ export type MdContext = {
   openRelative: (href: string) => boolean;
   /** Whether a relative link has an in-app target; others are shown as plain repository paths. */
   canOpen: (href: string) => boolean;
+  /** Render numbered steps and task items as plain lists, without checkboxes. */
+  plain?: boolean;
 };
 
 const SAFE_ABSOLUTE = /^https?:\/\//i;
@@ -249,12 +251,12 @@ function renderBlocks(blocks: Block[], ctx: MdContext, tight = false): ReactNode
       );
       case 'list': {
         const Tag = b.ordered ? 'ol' : 'ul';
-        const isChecklist = b.items.some((it) => it.id);
+        const isChecklist = !ctx.plain && b.items.some((it) => it.id);
         return (
           <Tag key={i} start={b.ordered && b.start !== 1 ? b.start : undefined} className={isChecklist ? 'md-steps' : undefined}>
             {b.items.map((it, j) => {
               const looseItem = it.blocks.length > 1;
-              if (!it.id) return <li key={j}>{renderBlocks(it.blocks, ctx, !looseItem)}</li>;
+              if (!it.id || ctx.plain) return <li key={j}>{renderBlocks(it.blocks, ctx, !looseItem)}</li>;
               const done = ctx.isDone(it.id);
               return (
                 <li key={j} className={`md-step ${done ? 'done' : ''}`}>
@@ -276,3 +278,6 @@ function renderBlocks(blocks: Block[], ctx: MdContext, tight = false): ReactNode
 export function Markdown({ blocks, ctx }: { blocks: Block[]; ctx: MdContext }) {
   return <div className="md">{renderBlocks(blocks, ctx)}</div>;
 }
+
+/** Context for read-only Markdown (no checklists, relative links shown as repository paths). */
+export const PLAIN_MD: MdContext = { isDone: () => false, toggle: () => {}, openRelative: () => false, canOpen: () => false, plain: true };
