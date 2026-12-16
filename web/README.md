@@ -1,32 +1,37 @@
-# React + TypeScript + Vite
+# Home HQ web app
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 + Vite + TypeScript. Signs in with Keycloak and talks to the Express API in `../server`.
 
-Currently, two official plugins are available:
+## Structure
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Path | What |
+| --- | --- |
+| `src/App.tsx` | Top bar, tabs and the dashboard layout |
+| `src/lib/` | `auth.ts` (Keycloak), `http.ts` (`api()`, `send()`, `resource()`), `usePoll.ts`, `shared.ts` (one poll shared by many components), `markdown.tsx` |
+| `src/ui/` | UI kit: `Card`, `Button`, `Field`, `SchemaForm`, `Wizard`/`Stepper`, `StatusPill`, `EmptyState`, `Callout`; styles in `ui.css` (prefix `ui-`) |
+| `src/features/<domain>/` | One folder per domain: components, `api.ts` (the only place with API paths), `types.ts`, CSS |
+| `src/features/setup/` | Setup tab: checklist, integrations rendered from their schema, guides, `NotConfigured` empty states and `SetupButton` links |
 
-## React Compiler
+Components call their feature's `api.ts`, never `api()` with a path. Reads are `resource()`s for `usePoll`;
+writes are functions returning promises.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Develop
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm ci
+npm run dev                                   # proxies /api to http://localhost:3001
+HQ_API=http://localhost:8088 npm run dev      # or to a running Home HQ
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`/tests/app.html` on the dev server runs the whole app against a stubbed API and login, as a fresh install
+(`?server=new` adds the integrations API, `?admin=0` signs in without the admin role).
+
+## Checks
+
+```bash
+npx tsc -p tsconfig.app.json --noEmit
+npm run lint
+npm test              # unit tests (node --test)
+npm run test:browser  # Playwright, uses tests/*.html fixtures
+npm run build
+```
