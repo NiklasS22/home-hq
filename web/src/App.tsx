@@ -2,23 +2,24 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import {
   Building2, ClipboardCheck, FileCode2, GitBranch, House, KeyRound, LayoutGrid, LogOut, Maximize, Square, UserPlus,
 } from 'lucide-react';
-import { api, config, keycloak } from './auth';
-import { usePoll } from './usePoll';
-import { needsYou, onOpenReview } from './agentNeed';
-import type { AgentsData } from './types';
-import { CardSwitcher } from './components/Card';
-import { AgentsCard } from './components/AgentsCard';
-import { ReviewCard } from './components/ReviewCard';
-import { FileInspector } from './components/FileInspector';
-import { GitTracker } from './components/GitTracker';
-import { ServicesSection } from './components/ServicesSection';
-import { ControlTab } from './components/ControlTab';
-import { MonitoringTab } from './components/MonitoringTab';
-import { DevicesTab } from './components/DevicesTab';
-import { SetupTab } from './components/SetupTab';
-import { RestartButton } from './components/RestartButton';
+import { config, keycloak } from './lib/auth';
+import { useIsAdmin } from './features/account/useIsAdmin';
+import { agentsApi } from './features/agents/api';
+import { usePoll } from './lib/usePoll';
+import { needsYou, onOpenReview } from './features/agents/agentNeed';
+import { CardSwitcher } from './ui/Card';
+import { AgentsCard } from './features/agents/AgentsCard';
+import { ReviewCard } from './features/reviews/ReviewCard';
+import { FileInspector } from './features/files/FileInspector';
+import { GitTracker } from './features/git/GitTracker';
+import { ServicesSection } from './features/services/ServicesSection';
+import { ControlTab } from './features/control/ControlTab';
+import { MonitoringTab } from './features/monitoring/MonitoringTab';
+import { DevicesTab } from './features/devices/DevicesTab';
+import { SetupTab } from './features/setup/SetupTab';
+import { RestartButton } from './features/maintenance/RestartButton';
 
-const WorkflowEditor = lazy(() => import('./components/WorkflowEditor'));
+const WorkflowEditor = lazy(() => import('./features/workflows/WorkflowEditor'));
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'workflows', label: 'Workflows' },
@@ -135,7 +136,7 @@ function LayoutSwitch({ layout, setLayout }: { layout: Layout; setLayout: (l: La
 }
 
 function TopBar({ tab, setTab, layoutSwitch }: { tab: Tab; setTab: (t: Tab) => void; layoutSwitch?: ReactNode }) {
-  const agents = usePoll<AgentsData>('/api/agents', 10_000);
+  const agents = usePoll(agentsApi.list, 10_000);
   const waiting = agents.data?.agents.filter(needsYou).length ?? 0;
 
   return (
@@ -174,10 +175,7 @@ function UserMenu() {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
-  const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => {
-    api<{ isAdmin?: boolean }>('/api/me').then((me) => setIsAdmin(!!me.isAdmin)).catch(() => setIsAdmin(false));
-  }, []);
+  const isAdmin = !!useIsAdmin();
   const p = kc.tokenParsed as { name?: string; preferred_username?: string; email?: string } | undefined;
   const name = p?.name || p?.preferred_username || 'User';
   const initials = name.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();

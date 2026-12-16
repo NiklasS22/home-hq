@@ -1,0 +1,40 @@
+import { keycloak } from './auth';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Authenticated JSON request to the Home HQ API. Only the feature API clients call this. */
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const k = keycloak();
+  await k.updateToken(30).catch(() => k.login());
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init.headers,
+      Authorization: `Bearer ${k.token}`,
+    },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
+  return body as T;
+}
+
+/** JSON write (POST, PUT, DELETE) with an optional body. */
+export function send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+  return api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+}
+
+/** A readable API resource for `usePoll`: a different `key` means different data and triggers a reload. */
+export type Resource<T> = { readonly key: string; load(): Promise<T> };
+
+export function resource<T>(path: string): Resource<T> {
+  return { key: path, load: () => api<T>(path) };
+}
+
+export const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
