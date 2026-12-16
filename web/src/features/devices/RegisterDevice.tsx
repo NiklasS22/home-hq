@@ -19,11 +19,16 @@ const KINDS: DeviceKind[] = ['sensor', 'light', 'plug', 'thermostat', 'camera', 
 const STEPS = ['Type', 'Pair', 'Details', 'Done'];
 const PERMIT_SECONDS = 180;
 
-export function RegisterDeviceButton(props: { zigbee?: ZigbeeStatus; rooms: string[]; onRegistered: (ieee: string) => void }) {
-  const [open, setOpen] = useState(false);
+/** Each new `openRequest` above 0 opens the wizard (link `#devices/register`); `label` replaces the button text. */
+export function RegisterDeviceButton({ openRequest = 0, label = 'Register device', ...props }: {
+  zigbee?: ZigbeeStatus; rooms: string[]; onRegistered: (ieee: string) => void; openRequest?: number; label?: string;
+}) {
+  const [open, setOpen] = useState(openRequest > 0);
+  const [seen, setSeen] = useState(openRequest);
+  if (openRequest !== seen) { setSeen(openRequest); if (openRequest > 0) setOpen(true); }
   return (
     <>
-      <button className="btn btn-solid" onClick={() => setOpen(true)}><Plus size={15} />Register device</button>
+      <button className="btn btn-solid" onClick={() => setOpen(true)}><Plus size={15} />{label}</button>
       {open && createPortal(<Wizard {...props} onClose={() => setOpen(false)} />, document.body)}
     </>
   );

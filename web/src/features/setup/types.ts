@@ -21,6 +21,10 @@ export type GuideStep = {
   body: string;
   /** 'test': the step passes when "Test connection" succeeds. */
   check?: 'test';
+  /** The step offers an opt-in search of the local network (`/discover`) that fills in the form. */
+  discover?: boolean;
+  /** In-app link shown as a button under the step, e.g. `#devices/register`. */
+  link?: { label: string; href: string };
 };
 
 export type IntegrationDetail = IntegrationSummary & {
@@ -30,7 +34,15 @@ export type IntegrationDetail = IntegrationSummary & {
   guide?: GuideStep[];
 };
 
-export type TestResult = { ok: boolean; message: string; details?: unknown };
+/** One step of a connection test; `ok: null` = not tried because an earlier step failed. */
+export type TestCheck = { id: string; label: string; ok: boolean | null; message?: string };
+
+export type TestResult = { ok: boolean; message: string; checks?: TestCheck[]; details?: unknown };
+
+/** A network the server may search for an integration; `localhost` is the Home HQ PC itself. */
+export type DiscoveryNetwork = { id: string; label: string };
+export type DiscoveryHit = { label: string; values: Record<string, unknown> };
+export type DiscoveryResult = { found: DiscoveryHit[]; scanned: number; ms: number };
 
 export type SetupItem = {
   id: string;

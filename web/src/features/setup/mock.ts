@@ -1,5 +1,5 @@
 import { secretPresent, toPayload, validate } from '../../ui/formModel';
-import type { IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
+import type { DiscoveryNetwork, DiscoveryResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
 
 /**
  * Preview data for development, used only while the server has no /api/integrations (it answers 404).
@@ -37,9 +37,12 @@ const seed = (): IntegrationDetail[] => [
     },
     values: { url: null, token: { set: false } },
     guide: [
-      { title: 'Turn on the web frontend', body: 'In Zigbee2MQTT\'s `configuration.yaml` make sure the frontend is on:\n\n```yaml\nfrontend:\n  enabled: true\n```\n\nRestart Zigbee2MQTT afterwards.' },
-      { title: 'Find its address', body: 'Open the Zigbee2MQTT web page in your browser. Copy the address from the address bar, for example `http://192.168.1.30:8080`.' },
+      { title: 'Get a coordinator stick', body: 'A USB or network stick such as the SONOFF **ZBDongle-P** or SMLIGHT **SLZB-06**.' },
+      { title: 'Install Zigbee2MQTT', body: 'Run Zigbee2MQTT and Mosquitto, for example with Docker:\n\n```yaml\nservices:\n  zigbee2mqtt:\n    image: ghcr.io/koenkk/zigbee2mqtt\n```' },
+      { title: 'Turn on the web frontend', body: 'In Zigbee2MQTT\'s `configuration.yaml`:\n\n```yaml\nfrontend:\n  enabled: true\n```' },
+      { title: 'Find it on your network', body: 'Home HQ can look for the Zigbee2MQTT page on the networks you tick.', discover: true },
       { title: 'Connect and test', body: 'Paste the address below and click **Test connection**.', check: 'test' },
+      { title: 'Pair your first device', body: 'Open **Devices → Register device**.', link: { label: 'Pair a device', href: '#devices/register' } },
     ],
   },
   {
@@ -106,6 +109,12 @@ export const previewIntegrations = {
       ? { ok: false, message: `Preview: fill in ${missing.map((f) => f.label).join(', ')} first.` }
       : { ok: true, message: 'Preview: the values look right. Nothing was contacted.', details: { checked: toPayload(d.schema.fields, merged) } };
   },
+  discoverNetworks: (): { networks: DiscoveryNetwork[] } => ({
+    networks: [{ id: 'localhost', label: 'This PC (localhost)' }, { id: '192.168.1.0/24', label: '192.168.1.0/24 (Ethernet, preview)' }],
+  }),
+  discover: (): DiscoveryResult => ({
+    found: [{ label: 'Zigbee2MQTT at 192.168.1.30:8081 (preview)', values: { url: 'http://192.168.1.30:8081' } }], scanned: 255, ms: 900,
+  }),
   remove(id: string): IntegrationDetail {
     const d = find(id);
     const fresh = seed().find((x) => x.id === id)!;

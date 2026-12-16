@@ -155,3 +155,15 @@ a.su-item { text-decoration: none; }
 .si-details dt { color: var(--muted); min-width: 90px; }
 .si-details dd { margin: 0; overflow-wrap: anywhere; }
 .si-pre { margin: 6px 0 0; font-size: 12px; white-space: pre-wrap; }
+.si-checks { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.si-checks li { display: flex; align-items: center; gap: 6px; }
+.si-checks li.ok svg { color: var(--ok); }
+.si-checks li.bad svg { color: var(--bad); }
+.si-checks li.skip { color: var(--muted); }
+.si-disc { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 10px; }
+.si-disc .ui-callout { align-self: stretch; }
+.si-disc-nets { border: 0; margin: 0; padding: 0; display: grid; gap: 4px; }
+.si-disc-nets legend { padding: 0; margin-bottom: 4px; font-size: 12px; }
+.si-disc-nets label { display: flex; align-items: center; gap: 6px; }
+.si-disc-hits { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.si-disc-hits li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

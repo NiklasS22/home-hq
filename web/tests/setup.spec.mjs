@@ -28,3 +28,20 @@ test('validation explains the problem and a failed test shows the reason', async
   await page.getByRole('button', { name: /Test connection/ }).click();
   await expect(page.getByText('Connection failed')).toBeVisible();
 });
+
+test('the Zigbee guide offers an opt-in network search that fills in the address', async ({ page }) => {
+  await page.goto('/tests/app.html#setup/integration/zigbee2mqtt');
+  await page.getByRole('button', { name: /Find it on your network/ }).click();
+  await expect(page.getByLabel('This PC (localhost)')).toBeVisible();
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Use this' }).click();
+  await expect(page.getByPlaceholder('http://192.168.1.30:8080')).toHaveValue('http://192.168.1.30:8081');
+});
+
+test('connected Zigbee without devices leads into Register device', async ({ page }) => {
+  await page.goto('/tests/app.html?zigbee=connected#devices');
+  await expect(page.getByText('Pair your first device')).toBeVisible();
+  await page.goto('/tests/app.html?zigbee=connected#devices/register');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page).toHaveURL(/#devices$/);
+});

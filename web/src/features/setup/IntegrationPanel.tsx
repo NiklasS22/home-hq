@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, PlugZap, Save, Settings2, Trash2, Undo2 } from 'lucide-react';
-import { Button, Callout, Card, Loading, SchemaForm, StatusPill, Wizard, initialValues, toPayload, validate, type FormValues, type WizardStep } from '../../ui';
+import { ArrowRight, BookOpen, PlugZap, Save, Settings2, Trash2, Undo2 } from 'lucide-react';
+import { Button, ButtonLink, Callout, Card, Loading, SchemaForm, StatusPill, Wizard, initialValues, toPayload, validate, type FormValues, type WizardStep } from '../../ui';
 import { Markdown, parseMarkdown, PLAIN_MD } from '../../lib/markdown';
 import { ApiError, fieldMessages } from '../../lib/http';
 import { useIsAdmin } from '../account/useIsAdmin';
 import { refreshSetup, setupApi, ServerUpdateNeeded } from './api';
+import { Discovery } from './Discovery';
 import { PreviewBadge } from './PreviewBadge';
 import { STATUS } from './status';
+import { TestChecks } from './TestChecks';
 import type { IntegrationDetail, TestResult } from './types';
 
 /** One integration (keyed by id by the caller, so state starts fresh per integration), rendered only from what the server sends: status, guide steps and a settings form from its schema. */
@@ -109,6 +111,7 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
   const testResult = test && (
     <Callout tone={test.ok ? 'ok' : 'bad'} title={test.ok ? 'Connection works' : 'Connection failed'}>
       <p>{test.message}</p>
+      <TestChecks checks={test.checks} />
       {test.details != null && <Details value={test.details} />}
     </Callout>
   );
@@ -121,6 +124,10 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
       <div className="si-step">
         <Markdown blocks={parseMarkdown(g.body).blocks} ctx={PLAIN_MD} />
         {g.check === 'test' && <div className="si-step-test">{testButton}{testResult}</div>}
+        {g.discover && (
+          <Discovery id={detail.id} disabled={readOnly} onPick={(v) => { setValues((cur) => ({ ...cur, ...v })); setTest(null); setServerErrors({}); }} />
+        )}
+        {g.link?.href.startsWith('#') && <ButtonLink variant="accent" href={g.link.href}>{g.link.label}<ArrowRight size={15} /></ButtonLink>}
       </div>
     ),
   }));

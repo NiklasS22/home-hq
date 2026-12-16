@@ -1,7 +1,7 @@
-import { useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import {
   Battery, BatteryLow, Camera, CircleHelp, Cpu, Lightbulb, Lock, Plug, Radio, Router, Search,
-  Speaker, Thermometer, Tv, Wifi, type LucideProps,
+  Speaker, Thermometer, Tv, Unplug, Wifi, type LucideProps,
 } from 'lucide-react';
 import { devices as seedDevices, type Device, type DeviceKind } from './mock';
 import { devicesApi } from './api';
@@ -9,7 +9,7 @@ import { useIsAdmin } from '../account/useIsAdmin';
 import { usePoll } from '../../lib/usePoll';
 import type { DevicesData } from './types';
 import { RegisterDeviceButton } from './RegisterDevice';
-import { Button, Callout } from '../../ui';
+import { Button, Callout, EmptyState } from '../../ui';
 import { NotConfigured } from '../setup/NotConfigured';
 import { useNotConfigured } from '../setup/useSource';
 import { SetupButton } from '../setup/SetupLink';
@@ -40,8 +40,21 @@ export function DevicesTab() {
   const isAdmin = !!useIsAdmin();
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
   const onRegistered = (id: string) => { setNewIds((s) => new Set(s).add(id)); live.reload(); };
+  // `#devices/register` (from the Zigbee setup guide) opens the pairing wizard, also while this tab is open.
+  const [registerRequest, setRegisterRequest] = useState(() => (location.hash === '#devices/register' ? 1 : 0));
+  useEffect(() => {
+    const on = () => {
+      if (location.hash !== '#devices/register') return;
+      history.replaceState(null, '', '#devices');
+      setRegisterRequest((n) => n + 1);
+    };
+    on();
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
 
   const rooms = useMemo(() => ['all', ...Array.from(new Set(devices.map((d) => d.room))).sort()], [devices]);
+  const roomList = rooms.filter((r) => r !== 'all' && r !== 'Unassigned');
   const counts = {
     total: devices.length,
     online: devices.filter((d) => d.status === 'online').length,
@@ -76,6 +89,20 @@ export function DevicesTab() {
     );
   }
 
+  if (isLive && zigbee && !zigbee.connected && devices.length === 0) {
+    return (
+      <main className="dev">
+        <div className="card dev-empty">
+          <EmptyState icon={<Unplug size={22} />} title="Zigbee2MQTT does not answer"
+            actions={<SetupButton source="zigbee" label="Check the connection" />}>
+            <p>{zigbee.error ?? 'Connecting…'}</p>
+            <p className="muted">Setup runs the connection test step by step and says what is wrong.</p>
+          </EmptyState>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="dev">
       {missing ? (
@@ -100,10 +127,19 @@ export function DevicesTab() {
           ))}
         </div>
         <label className="mon-search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search devices" /></label>
-        {isAdmin && isLive && <RegisterDeviceButton zigbee={zigbee} rooms={rooms.filter((r) => r !== 'all' && r !== 'Unassigned')} onRegistered={onRegistered} />}
+        {isAdmin && isLive && <RegisterDeviceButton zigbee={zigbee} rooms={roomList} onRegistered={onRegistered} openRequest={registerRequest} />}
       </div>
 
-      {groups.length === 0 && <p className="muted">{devices.length === 0 && isLive ? 'No Zigbee devices yet. Use Register device to pair the first one.' : 'No devices match.'}</p>}
+      {devices.length === 0 && isLive && zigbee ? (
+        <div className="card dev-empty">
+          <EmptyState icon={<Radio size={22} />} title="Zigbee is connected. Pair your first device"
+            actions={isAdmin ? <Button variant="solid" onClick={() => setRegisterRequest((n) => n + 1)}>Pair a device</Button> : undefined}>
+            <p>Zigbee2MQTT{zigbee.version ? ` ${zigbee.version}` : ''} answers{zigbee.coordinator ? ` with coordinator ${zigbee.coordinator}` : ''}, but no devices are paired yet.
+              Pairing lets new devices join for three minutes and walks you through naming them.</p>
+            {!isAdmin && <p className="muted">Only an admin can pair devices.</p>}
+          </EmptyState>
+        </div>
+      ) : groups.length === 0 && <p className="muted">No devices match.</p>}
       {groups.map(([name, list]) => (
         <section key={name} className="dev-group">
           <h3 className="dev-group-title">{name} <span className="muted">· {list.length}</span></h3>
@@ -166,7 +202,7 @@ function SourceBanner({ zigbee }: { zigbee?: DevicesData['zigbee'] }) {
   return (
     <div className="dev-src">
       <span className="chip chip-ok"><span className="dot dot-ok" />Live</span>
-      <span className="muted">Zigbee devices from Zigbee2MQTT{zigbee.version ? ` ${zigbee.version}` : ''}{zigbee.coordinator ? ` · coordinator ${zigbee.coordinator}` : ''}{zigbee.bridgeOnline ? '' : ' · bridge reports offline'}</span>
+      <span className="muted">Zigbee devices from Zigbee2MQTT{zigbee.version ? ` ${zigbee.version}` : ''}{zigbee.coordinator ? ` · coordinator ${zigbee.coordinator}${zigbee.firmware ? ` (firmware ${zigbee.firmware})` : ''}` : ''}{zigbee.channel != null ? ` · channel ${zigbee.channel}` : ''}{zigbee.bridgeOnline ? '' : ' · bridge reports offline'}</span>
     </div>
   );
 }

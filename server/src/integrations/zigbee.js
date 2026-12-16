@@ -56,7 +56,7 @@ const GUIDE = [
     title: 'Find it on your network',
     body: 'Don\'t know the address? Home HQ can look for a Zigbee2MQTT page on your home network. It only checks the '
       + 'networks you tick, on the usual ports (8080, 8081, 8099), and stops after a few seconds.',
-    check: 'discover',
+    discover: true,
   },
   {
     title: 'Connect and test',

@@ -200,7 +200,7 @@ test('discovery API: admin only, validates networks, returns values for the form
 
 test('detail: the Zigbee guide goes from no stick to the first paired device', async () => {
   const { body } = await call('GET', '/api/integrations/zigbee2mqtt', { role: 'user' });
-  assert.deepEqual(body.guide.map((g) => g.check ?? null), [null, null, null, 'discover', 'test', null]);
+  assert.deepEqual(body.guide.map((g) => g.check ?? (g.discover ? 'discover' : null)), [null, null, null, 'discover', 'test', null]);
   assert.equal(body.guide.at(-1).link.href, '#devices/register');
   assert.match(body.guide[1].body, /docker compose up/);
 });
