@@ -16,6 +16,8 @@ checks need `admin`.
 | POST | `/api/integrations/:id/test` | `{ values? }` | `TestResult` | admin |
 | POST | `/api/integrations/:id/checks/:check` | `{ values? }` | `CheckResult` | admin |
 | DELETE | `/api/integrations/:id` | | `IntegrationDetail` (back to unconfigured) | admin |
+| GET | `/api/integrations/:id/discover` | | `{ networks: { id, label }[] }` (404 without discovery) | admin |
+| POST | `/api/integrations/:id/discover` | `{ networks: string[] }` | `DiscoveryResult` | admin |
 | GET | `/api/setup/status` | | `{ complete, items: SetupItem[] }` | user |
 
 ### First run (no login)
@@ -65,6 +67,8 @@ interface GuideStep {
   title: string; body: string /* markdown */;
   check?: string;   // 'test' = Test connection; any other value = POST .../checks/:check
   watch?: number;   // seconds: re-run the check this often while it is pending
+  discover?: boolean;                    // step offers the opt-in network search below
+  link?: { label: string; href: string } // in-app link (#...), e.g. '#devices/register'
 }
 
 interface CheckResult {
@@ -75,7 +79,15 @@ interface CheckResult {
   command?: string;                  // one command to copy and run, e.g. in an administrator PowerShell
 }
 
-interface TestResult { ok: boolean; message: string; details?: Record<string, unknown> }
+interface TestResult {
+  ok: boolean; message: string;
+  checks?: { id: string; label: string; ok: boolean | null /* null = not tried */; message?: string }[];
+  details?: Record<string, unknown>
+}
+
+// Discovery: networks are ids from GET (`localhost` or private IPv4 networks of /24 or smaller), at most 2 per
+// search, one search at a time (409). Only fixed ports per integration, short timeouts.
+interface DiscoveryResult { found: { label: string; values: Record<string, unknown> }[]; scanned: number; ms: number }
 
 interface SetupItem {
   id: string; title: string; description: string; done: boolean; required: boolean;

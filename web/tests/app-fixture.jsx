@@ -1,6 +1,7 @@
 // Whole app against a stubbed API and login, as on a fresh install with nothing set up. For browser checks.
 // ?server=new also serves the integrations API from the data below; default: the API answers 404 (older server).
 // ?admin=0 signs in as a user without the admin role.
+// ?zigbee=connected: Zigbee2MQTT is connected but has no devices yet.
 import Keycloak from 'keycloak-js';
 import { createRoot } from 'react-dom/client';
 import { StrictMode } from 'react';
@@ -46,7 +47,9 @@ const integrations = [
 ];
 const summary = ({ schema: _s, values: _v, guide: _g, ...s }) => s;
 
-const zigbee = { configured: false, connected: false, bridgeOnline: false, error: null, version: null, coordinator: null };
+const zigbee = params.get('zigbee') === 'connected'
+  ? { configured: true, connected: true, bridgeOnline: true, error: null, version: '2.1.0', coordinator: 'zStack3x0', firmware: '20230507', channel: 15 }
+  : { configured: false, connected: false, bridgeOnline: false, error: null, version: null, coordinator: null };
 const now = Date.now();
 const GET = {
   '/api/me': { isAdmin: admin },

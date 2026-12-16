@@ -1,7 +1,7 @@
 import { api, isNotFound, send } from '../../lib/http';
 import { shared, useShared } from '../../lib/shared';
 import { previewIntegrations } from './mock';
-import type { CheckResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
+import type { CheckResult, DiscoveryNetwork, DiscoveryResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
 
 /** The server predates the integrations API (it answers 404). Shown as "update needed" outside development. */
 export class ServerUpdateNeeded extends Error {
@@ -43,6 +43,12 @@ export const setupApi = {
   /** Tests the given (unsaved) values, or the saved ones without `values`. Admin only. */
   test: (id: string, values?: Record<string, unknown>) =>
     write(() => send<TestResult>('POST', `${path(id)}/test`, values ? { values } : {}), () => previewIntegrations.test(id, values)),
+  /** Networks the server can search for this integration. Admin only. */
+  discoverNetworks: (id: string) =>
+    write(() => api<{ networks: DiscoveryNetwork[] }>(`${path(id)}/discover`), previewIntegrations.discoverNetworks),
+  /** Searches the chosen networks (at most two, private, /24 or smaller). Admin only. */
+  discover: (id: string, networks: string[]) =>
+    write(() => send<DiscoveryResult>('POST', `${path(id)}/discover`, { networks }), previewIntegrations.discover),
   /** Runs one guide step's live check on the given (unsaved) values. Admin only. */
   check: (id: string, check: string, values?: Record<string, unknown>) =>
     write(() => send<CheckResult>('POST', `${path(id)}/checks/${encodeURIComponent(check)}`, values ? { values } : {}), () => previewIntegrations.check(id, check, values)),

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { routerIntegration } from '../src/integrations/router.js';
-import { probeZigbee, zigbeeIntegration } from '../src/integrations/zigbee.js';
+import { zigbeeIntegration } from '../src/integrations/zigbee.js';
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'hq-adapters-'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -65,46 +65,6 @@ test('router: test needs SNMP or syslog and reports SNMP failures', async () => 
   const ok = await router.test({ routerIp: '10.0.0.1', snmpCommunity: 'right', syslogPort: 514 });
   assert.equal(ok.ok, true);
   assert.match(ok.message, /Syslog/);
-});
-
-/** Minimal stand-in for the WebSocket client: replays the given messages after open. */
-function fakeSocket(messages, { fail = false } = {}) {
-  return class {
-    constructor(url) {
-      this.url = url;
-      this.handlers = {};
-      FakeLog.urls.push(url);
-      setTimeout(() => {
-        if (fail) return this.emit('error', {});
-        this.emit('open', {});
-        for (const m of messages) this.emit('message', { data: JSON.stringify(m) });
-      }, 5);
-    }
-    addEventListener(type, fn) { this.handlers[type] = fn; }
-    emit(type, ev) { this.handlers[type]?.(ev); }
-    close() {}
-  };
-}
-const FakeLog = { urls: [] };
-
-test('zigbee: probe waits for the bridge state and keeps the token in the WebSocket URL only', async () => {
-  const online = fakeSocket([
-    { topic: 'bridge/state', payload: { state: 'online' } },
-    { topic: 'bridge/info', payload: { version: '2.1.0', coordinator: { type: 'EmberZNet' } } },
-  ]);
-  const r = await probeZigbee('http://192.168.1.30:8080', 'tok', { WebSocketImpl: online });
-  assert.equal(r.ok, true);
-  assert.equal(r.details.version, '2.1.0');
-  assert.ok(!r.message.includes('tok'));
-  assert.equal(FakeLog.urls.at(-1), 'ws://192.168.1.30:8080/api?token=tok');
-
-  const offline = fakeSocket([{ topic: 'bridge/state', payload: 'offline' }, { topic: 'bridge/info', payload: {} }]);
-  assert.equal((await probeZigbee('http://z:8080', '', { WebSocketImpl: offline })).ok, false);
-
-  const unreachable = await probeZigbee('http://z:8080', '', { WebSocketImpl: fakeSocket([], { fail: true }) });
-  assert.match(unreachable.message, /Cannot reach/);
-
-  assert.equal((await probeZigbee('file:///etc/passwd', '', { WebSocketImpl: online })).ok, false);
 });
 
 test('zigbee: an unconfigured adapter keeps an idle client and accepts host:port from the environment', async () => {

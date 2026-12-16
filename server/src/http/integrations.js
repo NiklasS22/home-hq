@@ -27,6 +27,18 @@ export function integrationsRouter({ registry }) {
     try { res.json(await registry.test(req.params.id, body(req).values ?? {})); } catch (e) { next(e); }
   });
 
+  r.get('/:id/discover', requireRole('admin'), (req, res, next) => {
+    try { res.json(registry.discoveryOptions(req.params.id)); } catch (e) { next(e); }
+  });
+
+  r.post('/:id/discover', requireRole('admin'), async (req, res, next) => {
+    try {
+      const result = await registry.discover(req.params.id, body(req).networks);
+      console.log(`[integrations] ${req.user.username} searched ${result.scanned} addresses for ${req.params.id}: ${result.found.length} found`);
+      res.json(result);
+    } catch (e) { next(e); }
+  });
+
   r.post('/:id/checks/:check', requireRole('admin'), async (req, res, next) => {
     try { res.json(await registry.check(req.params.id, req.params.check, body(req).values ?? {})); } catch (e) { next(e); }
   });

@@ -17,6 +17,19 @@ export function z2mApiUrl(raw, token) {
   return u.toString();
 }
 
+/** Coordinator type, firmware and radio channel from a bridge/info payload; unknown parts are null. */
+export function coordinatorInfo(info) {
+  const c = info?.coordinator ?? {};
+  const meta = c.meta ?? {};
+  const firmware = meta.revision ?? meta.build ?? (meta.majorrel != null ? `${meta.majorrel}.${meta.minorrel}.${meta.maintrel}` : null);
+  return {
+    type: typeof c.type === 'string' ? c.type : null,
+    firmware: firmware != null ? String(firmware) : null,
+    channel: info?.network?.channel ?? info?.config?.advanced?.channel ?? null,
+    panId: info?.network?.pan_id ?? null,
+  };
+}
+
 export class Zigbee2MQTT {
   constructor({ url, token, dataDir }) {
     this.url = z2mApiUrl(url, token);
@@ -74,8 +87,10 @@ export class Zigbee2MQTT {
       try { this.onMessage(JSON.parse(String(ev.data))); } catch { /* ignore malformed */ }
     });
     ws.addEventListener('error', () => { this.lastError = `Cannot reach Zigbee2MQTT at ${this.safeUrl}`; });
-    ws.addEventListener('close', () => {
+    ws.addEventListener('close', (ev) => {
       if (this.ws !== ws) return;
+      // Zigbee2MQTT closes with 4401 when frontend.auth_token does not match.
+      if (ev?.code === 4401) this.lastError = 'Zigbee2MQTT refused the token. Check Frontend token in Setup → Zigbee2MQTT.';
       if (this.connected) { console.log('[zigbee] connection closed'); this.mark('disconnected'); }
       this.connected = false; this.bridgeOnline = false;
       for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Zigbee2MQTT disconnected')); }
@@ -167,13 +182,16 @@ export class Zigbee2MQTT {
   }
 
   status() {
+    const coord = coordinatorInfo(this.info);
     return {
       configured: this.configured,
       connected: this.connected,
       bridgeOnline: this.bridgeOnline,
       error: this.connected ? null : this.lastError,
       version: this.info?.version ?? null,
-      coordinator: this.info?.coordinator?.type ?? null,
+      coordinator: coord.type,
+      firmware: coord.firmware,
+      channel: coord.channel,
     };
   }
 
