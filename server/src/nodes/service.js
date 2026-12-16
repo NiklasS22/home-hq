@@ -425,12 +425,16 @@ export class NodeService extends EventEmitter {
 
   // ---------- nodes (dashboard) ----------
 
-  /** online, late after 3 missed intervals, offline after offlineAfterSeconds; all by the hub's clock. */
+  /**
+   * online, late after 3 missed intervals, offline after offlineAfterSeconds; all by the hub's clock. A node with a
+   * long interval of its own goes offline only after 4 missed intervals, so it does not skip "late" or flap.
+   */
   health(node) {
     if (node.lastSeenAt == null) return 'offline';
     const age = this.now() - node.lastSeenAt;
-    if (age <= 3 * this.heartbeatFor(node) * 1000) return 'online';
-    return age <= (this.settings?.offlineAfterSeconds ?? 300) * 1000 ? 'late' : 'offline';
+    const interval = this.heartbeatFor(node) * 1000;
+    if (age <= 3 * interval) return 'online';
+    return age <= Math.max((this.settings?.offlineAfterSeconds ?? 300) * 1000, 4 * interval) ? 'late' : 'offline';
   }
 
   state(node) {
