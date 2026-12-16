@@ -37,3 +37,4 @@ What gets easier or harder, and what has to change because of it.
 | --- | --- | --- |
 | [0001](0001-code-comments.md) | Code comments describe the code, not the change | Accepted |
 | [0002](0002-ticket-lifecycle.md) | Every change is a GitHub issue that moves through stage labels | Accepted |
+| [0004](0004-home-server-nodes.md) | Home-server nodes join Home HQ and pull their configuration | Accepted |

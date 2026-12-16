@@ -3,7 +3,9 @@
 #   Dashboard (Node: API + built web app)              on http://localhost:8088
 # Both listen on localhost only unless BIND_ADDRESS (or a LAN address in the URLs) in .env says otherwise.
 # Everything it downloads goes into .local\ next to this script. Stop with .\stop.ps1
-param([switch]$Rebuild)
+#   -Open  also opens the dashboard in the browser once Keycloak and the API answer ("Start Home HQ" desktop shortcut);
+#          on failure the console waits for Enter so the error stays readable.
+param([switch]$Rebuild, [switch]$Open)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = $PSScriptRoot
@@ -11,6 +13,21 @@ $local = Join-Path $root '.local'
 $logs = Join-Path $local 'logs'
 $kcVersion = '26.4.7'
 New-Item -ItemType Directory -Force $local, $logs | Out-Null
+if ($Open) { $Host.UI.RawUI.WindowTitle = 'Home HQ - Start' }
+
+function Exit-WithError([string]$Message) {
+  Write-Host "`n$Message" -ForegroundColor Red
+  if ($Open) {
+    Write-Host "Logs: $logs"
+    Read-Host 'Press Enter to close' | Out-Null
+  }
+  exit 1
+}
+# Without -Open, errors keep PowerShell's default output (break rethrows).
+trap {
+  if (-not $Open) { break }
+  Exit-WithError "Home HQ did not start: $($_.Exception.Message)"
+}
 
 function Test-Port($port) { [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) }
 
@@ -175,13 +192,14 @@ if (Test-Port 8088) {
 }
 
 # --- wait until Keycloak answers ---
+Write-Host 'Waiting for Keycloak...'
 $deadline = (Get-Date).AddMinutes(3)
 do {
   Start-Sleep -Seconds 3
   try { $ok = (Invoke-WebRequest "$($cfg['KEYCLOAK_PUBLIC_URL'])/realms/home" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $ok = $false }
 } until ($ok -or (Get-Date) -gt $deadline)
 
-if (-not $ok) { Write-Host "`nKeycloak did not come up in time, see .local\logs\keycloak.log"; exit 1 }
+if (-not $ok) { Exit-WithError 'Keycloak did not come up in time, see .local\logs\keycloak.log' }
 
 # --- Keycloak client for Setup > Maintenance > Users: create or repair it when Keycloak refuses the secret ---
 $tokenUrl = "$($cfg['KEYCLOAK_PUBLIC_URL'])/realms/home/protocol/openid-connect/token"
@@ -194,4 +212,19 @@ if (-not $usersClient) {
   if ($LASTEXITCODE -ne 0) { Write-Host 'User management in the dashboard stays off; use scripts\create-admin.ps1 instead.' }
 }
 
+# --- wait until the API answers ---
+Write-Host 'Waiting for the dashboard API...'
+$deadline = (Get-Date).AddMinutes(1)
+do {
+  try { $ok = (Invoke-WebRequest "$($cfg['DASHBOARD_URL'])/api/health" -UseBasicParsing -TimeoutSec 3).StatusCode -eq 200 } catch { $ok = $false }
+  if (-not $ok) { Start-Sleep -Seconds 2 }
+} until ($ok -or (Get-Date) -gt $deadline)
+if (-not $ok) { Exit-WithError 'The dashboard API did not come up in time, see .local\logs\api.err.log' }
+
 Write-Host "`nReady: open $($cfg['DASHBOARD_URL'])  (logs in .local\logs)"
+if ($Open) {
+  # Start-Process runs whatever it is given, so only hand it a web address.
+  $url = $cfg['DASHBOARD_URL'] -as [Uri]
+  if (-not $url -or $url.Scheme -notin 'http', 'https') { Exit-WithError "DASHBOARD_URL in .env is not an http(s) address." }
+  Start-Process $url.AbsoluteUri
+}

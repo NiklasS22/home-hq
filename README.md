@@ -39,10 +39,12 @@ On first run `start.ps1` also generates `HOME_HQ_HOOK_TOKEN` in `.env` and sets 
 A small window with a button for each command: open dashboard, start, stop, restart, pull and restart (`scripts\update.ps1`), create or promote an admin, connect GitHub, install the Claude Code hooks, and open the logs or repo folder. It shows whether the dashboard (:8088) and Keycloak (:8080) are up. Every command opens its own PowerShell console, so you see the output and type usernames, passwords and tokens there. Plain PowerShell + WinForms, nothing to install, a few MB of RAM while open.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1   # once: "Home HQ" shortcut on the desktop and in the Start menu
+powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1   # once: "Home HQ" and "Start Home HQ" shortcuts
 ```
 
 Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File .\scripts\launcher.ps1`. Remove the shortcuts with `install-launcher.ps1 -Uninstall`.
+
+**Start Home HQ** (desktop icon, also created by `install-launcher.ps1`) is the one-click start after a reboot: it runs `start.ps1 -Open`, which starts Keycloak and the dashboard if they aren't running yet, waits until both answer and opens `DASHBOARD_URL` in your browser. When Home HQ is already running it only opens the dashboard. The console shows progress and closes on success; on failure it stays open with the error and the path to `.local\logs`.
 
 `install-launcher.ps1 -StartAtLogon` also starts Home HQ when you log on to Windows (a scheduled task "Home HQ start" for your account only, no admin rights; `-NoStartAtLogon` removes it). Without either switch it asks.
 
