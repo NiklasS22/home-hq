@@ -1,7 +1,7 @@
 # Updates and restarts the Home HQ dashboard (started by the "Update and restart" button, or by hand).
 #   1. git pull --ff-only, only when the checkout is on a clean main branch (skip with -NoPull)
 #   2. npm ci where a package-lock.json changed, then rebuild the web app
-#   3. stop the dashboard on :8088 and start it again with start.ps1 (Keycloak keeps running)
+#   3. stop the dashboard API and start it again with start.ps1 (Keycloak keeps running)
 # -BuildOnly skips the pull and the restart: the running API serves the new web\dist right away.
 # If the pull, install or build fails, the running dashboard is left alone.
 # Progress goes to .local\logs\update.log, the result to .local\logs\update-status.json.
@@ -9,6 +9,7 @@ param([switch]$NoPull, [switch]$BuildOnly)
 if ($BuildOnly) { $NoPull = $true }
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'common.ps1')
 $logs = Join-Path $root '.local\logs'
 New-Item -ItemType Directory -Force $logs | Out-Null
 $statusFile = Join-Path $logs 'update-status.json'
@@ -57,11 +58,15 @@ try {
   }
   if (-not $to -and $from) { $to = $from }
 
+  $node = Use-HomeHqNode $root
+  if (-not $node.Exe) { throw "Node.js $($node.Required) not found; run start.ps1 once, it sets up a portable copy" }
+
   foreach ($dir in 'server', 'web') {
-    if (($changed -contains "$dir/package-lock.json") -or -not (Test-Path (Join-Path $root "$dir\node_modules"))) {
+    if (($changed -contains "$dir/package-lock.json") -or (Get-DepsState $root $dir $node) -ne 'ok') {
       Set-Status 'running' "Installing $dir dependencies" $from $to
       Push-Location (Join-Path $root $dir)
       try { Invoke-Native "npm ci ($dir)" { npm ci --no-audit --no-fund } } finally { Pop-Location }
+      Save-DepsStamp $root $dir $node
     }
   }
 
@@ -75,13 +80,17 @@ try {
   }
 
   Set-Status 'running' 'Restarting dashboard' $from $to
-  Get-NetTCPConnection -LocalPort 8088 -State Listen -ErrorAction SilentlyContinue |
-    Select-Object -ExpandProperty OwningProcess -Unique |
-    ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue; Write-Host "Stopped dashboard process $_" }
+  $port = (Get-HomeHqPorts (Read-HomeHqEnv $root -Keys 'DASHBOARD_URL', 'DASHBOARD_PORT')).Dashboard
+  $owner = Get-PortOwner $port $root
+  if ($owner -and $owner.Kind -in 'api', 'api-legacy') {
+    Stop-Process -Id $owner.Pid -Force -ErrorAction SilentlyContinue
+    Write-Host "Stopped dashboard process $($owner.Pid)"
+  }
   $deadline = (Get-Date).AddSeconds(15)
-  while ((Get-NetTCPConnection -LocalPort 8088 -State Listen -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+  while ((Get-PortOwner $port $root) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
 
   & (Join-Path $root 'start.ps1')
+  if ($LASTEXITCODE -ne 0) { throw 'start.ps1 failed, see .local\logs\start.log' }
   if ($from -and $to -and $from -ne $to) { Set-Status 'done' "Updated $from -> $to and restarted" $from $to }
   else { Set-Status 'done' 'Restarted (no new commits)' $from $to }
 } catch {

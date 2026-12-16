@@ -1,6 +1,6 @@
 # Small click-to-run window for the Home HQ commands (start, stop, restart, update, setup scripts, open dashboard).
 # Every command runs in its own visible PowerShell console, so you see the output and can type into scripts that
-# ask for a username, password or token. The launcher itself never reads .env or any secret.
+# ask for a username, password or token. From .env the launcher reads only the dashboard address and ports, never a secret.
 #
 #   powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File .\scripts\launcher.ps1
 #   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1      # adds a desktop shortcut
@@ -10,7 +10,13 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
 
 $root = Split-Path $PSScriptRoot -Parent
-$dashboardUrl = 'http://localhost:8088'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$cfg = Read-HomeHqEnv $root -Keys 'DASHBOARD_URL', 'KEYCLOAK_PUBLIC_URL', 'DASHBOARD_PORT', 'KEYCLOAK_PORT'
+$ports = Get-HomeHqPorts $cfg
+# Start-Process runs whatever it is given, so only a web address is used.
+$dashboardUrl = "http://localhost:$($ports.Dashboard)"
+$u = $cfg['DASHBOARD_URL'] -as [Uri]
+if ($u -and $u.IsAbsoluteUri -and $u.Scheme -in 'http', 'https') { $dashboardUrl = $u.AbsoluteUri }
 # The console host for commands: the one running the launcher (powershell.exe or pwsh.exe).
 $psExe = (Get-Process -Id $PID).Path
 if (-not $psExe) { $psExe = 'powershell.exe' }
@@ -89,13 +95,17 @@ $tips = New-Object Windows.Forms.ToolTip
 
 Add-Header 'Run'
 Add-Button 'Open dashboard' $dashboardUrl { Start-Process $dashboardUrl }
-Add-Button 'Start' 'start.ps1' { Run-Script 'Start' 'start.ps1' }
+Add-Button 'Start' 'start.ps1 -Open: starts what is not running, then opens the dashboard' { Run-Script 'Start' 'start.ps1' '-Open' }
 Add-Button 'Stop' 'stop.ps1' { Run-Script 'Stop' 'stop.ps1' }
 Add-Button 'Restart' 'stop.ps1, then start.ps1' {
   Start-Console 'Restart' "& $(Quote (Join-Path $root 'stop.ps1')); Start-Sleep -Seconds 2; & $(Quote (Join-Path $root 'start.ps1'))"
 }
 Add-Button 'Pull and restart' 'scripts\update.ps1: git pull (clean main only), rebuild, restart the dashboard' {
   Run-Script 'Pull and restart' 'scripts\update.ps1'
+}
+
+Add-Button 'Diagnose' 'scripts\doctor.ps1: checks every part and says what is wrong and how to fix it' {
+  Run-Script 'Diagnose' 'scripts\doctor.ps1'
 }
 
 Add-Header 'Setup'
@@ -128,11 +138,13 @@ Add-Button 'Open logs folder' '.local\logs' {
 }
 Add-Button 'Open repo folder' $root { Start-Process explorer.exe -ArgumentList ('"' + $root + '"') }
 
-# --- status line (Keycloak :8080, dashboard :8088), refreshed every 5 s while the window is open ---
+# --- status line (Keycloak and dashboard ports), refreshed every 5 s while the window is open ---
 function Update-Status {
-  $kc = if (Test-Port 8080) { 'up' } else { 'down' }
-  $web = if (Test-Port 8088) { 'up' } else { 'down' }
-  $status.Text = "Dashboard: $web    Keycloak: $kc"
+  $kc = if (Test-Port $ports.Keycloak) { 'up' } else { 'down' }
+  $web = if (Test-Port $ports.Dashboard) { 'up' } else { 'down' }
+  $status.Text = if ($kc -eq 'down' -and $web -eq 'down') { 'Home HQ is not running: click Start' }
+                 elseif ($kc -eq 'up' -and $web -eq 'up') { "Dashboard: $web    Keycloak: $kc" }
+                 else { "Dashboard: $web    Keycloak: $kc    (click Diagnose)" }
   $status.ForeColor = if ($kc -eq 'up' -and $web -eq 'up') { [Drawing.Color]::SeaGreen }
                       elseif ($kc -eq 'down' -and $web -eq 'down') { [Drawing.Color]::Firebrick }
                       else { [Drawing.Color]::DarkOrange }

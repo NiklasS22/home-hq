@@ -452,3 +452,4 @@ if ($Open) {
   $url = $cfg['DASHBOARD_URL'] -as [Uri]
   Start-Process $url.AbsoluteUri
 }
+exit 0
