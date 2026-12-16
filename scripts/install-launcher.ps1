@@ -1,9 +1,10 @@
-# Adds a "Home HQ" shortcut for scripts\launcher.ps1 to the desktop and the Start menu, and optionally starts
+# Adds a "Home HQ" shortcut for scripts\launcher.ps1 to the desktop and the Start menu, a "Start Home HQ" desktop
+# shortcut (start.ps1 -Open: starts Home HQ if needed and opens the dashboard), and optionally starts
 # Home HQ (start.ps1, hidden) when you log on to Windows, so the launcher is rarely needed.
 #   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1                    # asks about logon start
 #   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1 -StartAtLogon      # shortcuts + logon start
 #   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1 -NoStartAtLogon    # shortcuts, logon start off
-#   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1 -Uninstall         # removes both
+#   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1 -Uninstall         # removes all of it
 # Safe to run again (the shortcuts and the task are overwritten). Pin it to the taskbar from the Start menu if you like.
 # Logon start is a scheduled task for your own account only ("Home HQ start"), which needs no admin rights.
 param([switch]$Uninstall, [switch]$StartAtLogon, [switch]$NoStartAtLogon)
@@ -17,6 +18,7 @@ $targets = @(
   (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Home HQ.lnk'),
   (Join-Path ([Environment]::GetFolderPath('Programs')) 'Home HQ.lnk')
 )
+$startTarget = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Start Home HQ.lnk'
 
 function Remove-LogonTask {
   if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
@@ -48,7 +50,7 @@ function Install-LogonTask {
 }
 
 if ($Uninstall) {
-  foreach ($t in $targets) {
+  foreach ($t in $targets + $startTarget) {
     if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t; Write-Host "Removed $t" }
   }
   Remove-LogonTask
@@ -68,10 +70,21 @@ foreach ($t in $targets) {
   Write-Host "Created $t"
 }
 
+# Visible console: shows progress, closes on success and stays open with the error on failure.
+$lnk = $shell.CreateShortcut($startTarget)
+$lnk.TargetPath = $psExe
+$lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $root 'start.ps1')`" -Open"
+$lnk.WorkingDirectory = $root
+$lnk.IconLocation = "$psExe,0"
+$lnk.Description = 'Start Home HQ and open the dashboard'
+$lnk.Save()
+Write-Host "Created $startTarget"
+
 if (-not $StartAtLogon -and -not $NoStartAtLogon) {
   $answer = Read-Host 'Start Home HQ automatically when you log on to Windows? [y/N]'
   $StartAtLogon = $answer.Trim() -match '^(y|yes|j|ja)$'
 }
 if ($StartAtLogon) { Install-LogonTask } else { Remove-LogonTask }
 
-Write-Host "`nDouble-click 'Home HQ' on the desktop (or find it in the Start menu)."
+Write-Host "`nDouble-click 'Start Home HQ' on the desktop to start Home HQ and open the dashboard,"
+Write-Host "or 'Home HQ' (desktop or Start menu) for the launcher with all commands."
