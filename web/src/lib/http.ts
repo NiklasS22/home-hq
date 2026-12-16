@@ -4,10 +4,13 @@ export class ApiError extends Error {
   status: number;
   /** Per-field messages the server sends with a 400 for invalid values. */
   fields?: Record<string, string>;
-  constructor(status: number, message: string, fields?: Record<string, string>) {
+  /** Machine-readable error code from `{ error, code }`, e.g. `enrollment_paused`. */
+  code?: string;
+  constructor(status: number, message: string, fields?: Record<string, string>, code?: string) {
     super(message);
     this.status = status;
     this.fields = fields;
+    this.code = code;
   }
 }
 
@@ -24,12 +27,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText, fieldMessages(body.fields));
+  if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText, fieldMessages(body.fields), typeof body.code === 'string' ? body.code : undefined);
   return body as T;
 }
 
-/** JSON write (POST, PUT, DELETE) with an optional body. */
-export function send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
+/** JSON write (POST, PUT, PATCH, DELETE) with an optional body. */
+export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
   return api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 
