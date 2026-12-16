@@ -7,7 +7,8 @@ import { useIsAdmin } from '../account/useIsAdmin';
 import { refreshSetup, setupApi, ServerUpdateNeeded } from './api';
 import { PreviewBadge } from './PreviewBadge';
 import { STATUS } from './status';
-import type { IntegrationDetail, TestResult } from './types';
+import { StepCheck } from './StepCheck';
+import type { CheckResult, IntegrationDetail, TestResult } from './types';
 
 /** One integration (keyed by id by the caller, so state starts fresh per integration), rendered only from what the server sends: status, guide steps and a settings form from its schema. */
 export function IntegrationPanel({ id }: { id: string }) {
@@ -46,6 +47,7 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
   const [test, setTest] = useState<TestResult | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [step, setStep] = useState(0);
+  const [checks, setChecks] = useState<Record<string, CheckResult>>({});
   /** Field messages from the last server answer; cleared on the next edit. */
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [guideOpen, setGuideOpen] = useState(detail.status !== 'ok');
@@ -113,17 +115,30 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
     </Callout>
   );
 
+  const applyFill = (fill: Record<string, unknown>) => {
+    setValues((v) => ({ ...v, ...fill })); setNotice(null); setTest(null); setServerErrors({});
+  };
+
   const guide = detail.guide ?? [];
-  const steps: WizardStep[] = guide.map((g, i) => ({
-    title: g.title,
-    state: g.check === 'test' && test ? (test.ok ? 'done' : 'failed') : detail.status === 'ok' || i < step ? 'done' : 'todo',
-    content: (
-      <div className="si-step">
-        <Markdown blocks={parseMarkdown(g.body).blocks} ctx={PLAIN_MD} />
-        {g.check === 'test' && <div className="si-step-test">{testButton}{testResult}</div>}
-      </div>
-    ),
-  }));
+  const steps: WizardStep[] = guide.map((g, i) => {
+    const live = g.check && g.check !== 'test' ? g.check : null;
+    const result = g.check === 'test' ? test : live ? checks[live] : null;
+    return {
+      title: g.title,
+      state: result && !(result as CheckResult).pending ? (result.ok ? 'done' : 'failed') : detail.status === 'ok' || i < step ? 'done' : 'todo',
+      content: (
+        <div className="si-step">
+          <Markdown blocks={parseMarkdown(g.body).blocks} ctx={PLAIN_MD} />
+          {g.check === 'test' && <div className="si-step-test">{testButton}{testResult}</div>}
+          {live && (
+            <StepCheck key={live} integration={detail.id} check={live} watch={g.watch} fields={fields} canRun={!!isAdmin}
+              payload={() => (fromEnv ? undefined : payload)} result={checks[live]}
+              onResult={(r) => setChecks((c) => ({ ...c, [live]: r }))} onFill={applyFill} />
+          )}
+        </div>
+      ),
+    };
+  });
 
   return (
     <Card

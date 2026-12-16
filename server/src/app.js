@@ -10,6 +10,10 @@ import { githubIntegration } from './integrations/github.js';
 import { routerIntegration } from './integrations/router.js';
 import { zigbeeIntegration } from './integrations/zigbee.js';
 import { FirstRunStore } from './firstRun.js';
+import { nodesIntegration } from './integrations/nodes.js';
+import { AgentFiles } from './nodes/agentFiles.js';
+import { NodeService } from './nodes/service.js';
+import { NodeStore } from './nodes/store.js';
 import { KeycloakAdmin } from './keycloakAdmin.js';
 import { maintenanceRouter } from './maintenance.js';
 import { HealthMonitor, httpCheck, linkTargets } from './monitoring.js';
@@ -22,6 +26,8 @@ import { firstRunRouter } from './http/firstRun.js';
 import { githubRouter } from './http/github.js';
 import { integrationsRouter, setupRouter } from './http/integrations.js';
 import { monitoringRouter } from './http/monitoring.js';
+import { agentFilesRouter, nodeAgentRouter } from './http/nodeAgent.js';
+import { nodesRouter } from './http/nodes.js';
 import { serviceCatalog, servicesRouter } from './http/services.js';
 
 function safeEqual(a, b) {
@@ -56,9 +62,10 @@ function securityHeaders(keycloakPublicUrl) {
  * @param {import('express').RequestHandler} [o.authenticate] replaces the Keycloak token check (tests)
  * @param {object} [o.integrations] adapter factories to replace (tests)
  * @param {object} [o.users] replaces the Keycloak user admin client (tests)
+ * @param {() => number} [o.now] clock for the node service (tests)
  * @returns {Promise<{ app: import('express').Express, registry: IntegrationRegistry, start: () => Promise<void>, stop: () => Promise<void> }>}
  */
-export async function createApp({ config: cfg, env = {}, authenticate, integrations = {}, users }) {
+export async function createApp({ config: cfg, env = {}, authenticate, integrations = {}, users, now }) {
   const startedAt = new Date().toISOString();
   const data = new DataFiles({ dataDir: cfg.dataDir, seedDir: cfg.seedDir });
   const workspace = new Workspace({ dir: cfg.workspaceDir });
@@ -70,6 +77,12 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   registry.register((integrations.github ?? githubIntegration)({}));
   const zigbee = registry.register((integrations.zigbee ?? zigbeeIntegration)({ dataDir: cfg.dataDir }));
   const router = registry.register((integrations.router ?? routerIntegration)({ dataDir: cfg.dataDir }));
+
+  const nodeStore = new NodeStore({ dataDir: cfg.dataDir });
+  await nodeStore.load();
+  const agentFiles = new AgentFiles({ dir: cfg.nodeAgentDir });
+  const nodes = new NodeService({ store: nodeStore, agentFiles, ...(now ? { now } : {}) });
+  registry.register((integrations.nodes ?? nodesIntegration)({ nodes, defaultUrl: cfg.dashboardUrl }));
 
   const agentTracker = new AgentTracker(cfg.dataDir);
   await agentTracker.load();
@@ -120,6 +133,9 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   const app = express();
   app.disable('x-powered-by');
   app.use(securityHeaders(cfg.keycloakPublicUrl));
+  // Node routes come before the global body parser: they parse with their own, much smaller limits.
+  app.use('/api/node-agent', nodeAgentRouter({ nodes }));
+  app.use('/node', agentFilesRouter({ agentFiles }));
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, startedAt }));
@@ -146,7 +162,8 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   app.use('/api/services', servicesRouter({ loadServices, probeServices: cfg.probeServices }));
   app.use('/api/files', filesRouter({ workspace }));
   app.use('/api/devices', devicesRouter({ zigbee: () => zigbee.client }));
-  app.use('/api/monitoring', monitoringRouter({ health, zigbee: () => zigbee.client, router: () => router, logsDir }));
+  app.use('/api/monitoring', monitoringRouter({ health, zigbee: () => zigbee.client, router: () => router, logsDir, nodeEvents: () => nodes.securityEvents() }));
+  app.use('/api/nodes', nodesRouter({ nodes }));
   app.use('/api/integrations', integrationsRouter({ registry }));
   app.use('/api/setup', setupRouter({ registry, users: keycloakAdmin }));
   app.use('/api/admin', maintenanceRouter({
@@ -175,6 +192,7 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   return {
     app,
     registry,
+    nodes,
     issuer: auth.issuer,
     /** Applies stored settings and starts the integrations, then the health checks. */
     async start() {

@@ -59,7 +59,7 @@ after(() => stop());
 test('lists the integrations with the contract fields', async () => {
   const { status, body } = await call('GET', '/api/integrations', { role: 'user' });
   assert.equal(status, 200);
-  assert.deepEqual(body.map((i) => i.id).sort(), ['github', 'router', 'zigbee2mqtt']);
+  assert.deepEqual(body.map((i) => i.id).sort(), ['github', 'nodes', 'router', 'zigbee2mqtt']);
   for (const i of body) {
     assert.deepEqual(Object.keys(i).filter((k) => k !== 'message').sort(), ['category', 'configuredBy', 'description', 'id', 'name', 'status']);
     assert.equal(i.status, 'unconfigured');
@@ -148,7 +148,7 @@ test('setup status lists the admin account and the optional integrations', async
   assert.equal(body.complete, true);
   const admin = body.items.find((i) => i.id === 'admin');
   assert.deepEqual([admin.required, admin.done], [true, true]);
-  for (const id of ['github', 'router', 'zigbee2mqtt']) {
+  for (const id of ['github', 'nodes', 'router', 'zigbee2mqtt']) {
     const item = body.items.find((i) => i.id === id);
     assert.equal(item.required, false);
     assert.equal(item.integration, id);

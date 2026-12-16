@@ -1,7 +1,7 @@
 import { api, isNotFound, send } from '../../lib/http';
 import { shared, useShared } from '../../lib/shared';
 import { previewIntegrations } from './mock';
-import type { IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
+import type { CheckResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
 
 /** The server predates the integrations API (it answers 404). Shown as "update needed" outside development. */
 export class ServerUpdateNeeded extends Error {
@@ -43,6 +43,9 @@ export const setupApi = {
   /** Tests the given (unsaved) values, or the saved ones without `values`. Admin only. */
   test: (id: string, values?: Record<string, unknown>) =>
     write(() => send<TestResult>('POST', `${path(id)}/test`, values ? { values } : {}), () => previewIntegrations.test(id, values)),
+  /** Runs one guide step's live check on the given (unsaved) values. Admin only. */
+  check: (id: string, check: string, values?: Record<string, unknown>) =>
+    write(() => send<CheckResult>('POST', `${path(id)}/checks/${encodeURIComponent(check)}`, values ? { values } : {}), () => previewIntegrations.check(id, check, values)),
   remove: (id: string) => write(() => send<IntegrationDetail>('DELETE', path(id)), () => previewIntegrations.remove(id)),
   status: () => read(() => api<SetupStatus>('/api/setup/status'), previewIntegrations.status),
 };

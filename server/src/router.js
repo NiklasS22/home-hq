@@ -172,7 +172,12 @@ export class RouterSyslog {
   }
 
   onPacket(buf, rinfo) {
-    if (rinfo.address.replace(/^::ffff:/, '') !== this.routerIp || buf.length > MAX_PACKET_BYTES) { this.dropped++; return; }
+    const from = rinfo.address.replace(/^::ffff:/, '');
+    if (from !== this.routerIp || buf.length > MAX_PACKET_BYTES) {
+      this.dropped++;
+      if (from !== this.routerIp) this.lastForeign = { from, at: Date.now() };
+      return;
+    }
     this.add(buf.toString('utf8'), Date.now());
   }
 
@@ -220,6 +225,7 @@ export class RouterSyslog {
       configured: this.configured, listening: this.listening, error: this.error,
       address: this.boundTo ?? null, port: this.port || null, routerIp: this.routerIp,
       received: this.received, dropped: this.dropped, lastPacketAt: this.lastPacketAt, stored: this.entries.length,
+      lastForeign: this.lastForeign ?? null,
     };
   }
 
