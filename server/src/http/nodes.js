@@ -4,8 +4,12 @@ import express from 'express';
 import { requireRole } from './auth.js';
 import { NodeError } from '../nodes/service.js';
 
-/** @param {{ nodes: import('../nodes/service.js').NodeService }} deps */
-export function nodesRouter({ nodes }) {
+/**
+ * @param {object} deps
+ * @param {import('../nodes/service.js').NodeService} deps.nodes
+ * @param {import('../integrations/registry.js').IntegrationRegistry} deps.registry restores go through node:<id>
+ */
+export function nodesRouter({ nodes, registry }) {
   const r = express.Router();
   const admin = requireRole('admin');
   const isAdmin = (req) => req.user.roles.includes('admin');
@@ -33,6 +37,21 @@ export function nodesRouter({ nodes }) {
 
   r.get('/', wrap(async (_req, res) => res.json(await nodes.list())));
   r.get('/:id', wrap(async (req, res) => res.json(nodes.detail(nodes.getNode(req.params.id), { admin: isAdmin(req) }))));
+  r.get('/:id/history', wrap(async (req, res) => {
+    nodes.getNode(req.params.id);
+    res.json({ points: nodes.metrics.history(req.params.id) });
+  }));
+  r.get('/:id/config', wrap(async (req, res) => res.json(nodes.configInfo(req.params.id))));
+  // Saves an older version's values as a new version, validated against the node's current fields.
+  r.post('/:id/config/restore', admin, wrap(async (req, res) => {
+    const version = req.body?.version;
+    if (!Number.isInteger(version)) throw new NodeError(400, 'invalid_request', 'version must be a whole number');
+    const values = nodes.configVersion(req.params.id, version);
+    const integration = registry.get(`node:${req.params.id}`);
+    const update = Object.fromEntries(integration.schema.fields.map((f) => [f.key, values[f.key] ?? null]));
+    await registry.save(integration.id, update);
+    res.json(nodes.configInfo(req.params.id));
+  }));
   r.patch('/:id', admin, wrap(async (req, res) => {
     const node = await nodes.update(req.params.id, req.body, req.user.username);
     res.json(nodes.detail(node, { admin: true }));

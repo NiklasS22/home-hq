@@ -78,6 +78,7 @@ export function setupRouter({ registry, users }) {
         required: true,
       }];
       for (const s of await registry.list()) {
+        if (s.id.startsWith('node:')) continue; // one per home server, configured under Nodes, not a setup step
         items.push({
           id: s.id,
           title: `Connect ${s.name}`,

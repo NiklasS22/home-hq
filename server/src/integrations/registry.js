@@ -27,6 +27,16 @@ export const CATEGORIES = ['core', 'network', 'devices', 'development', 'nodes']
  * @property {(values: object) => Promise<void>} configure apply effective values (stop, rebuild, start)
  * @property {() => Promise<void>} start
  * @property {() => Promise<void>} stop
+ * @property {AdapterStore} [store] keeps its own values instead of settings.json (e.g. versioned node config)
+ */
+
+/**
+ * Same methods as SettingsStore for one adapter's values; the id argument is the adapter's own.
+ * @typedef {object} AdapterStore
+ * @property {(id: string) => Promise<{ values: object, unreadable: string[] } | null>} get
+ * @property {(id: string) => boolean} has
+ * @property {(id: string, values: object) => Promise<void>} set
+ * @property {(id: string) => Promise<void>} remove
  */
 
 /**
@@ -67,6 +77,15 @@ export class IntegrationRegistry {
     this.queue = Promise.resolve();
   }
 
+  /** Adds and starts an adapter while the registry is running (e.g. a node that was approved). */
+  add(adapter) {
+    this.register(adapter);
+    return this.serial(async () => {
+      await this.apply(adapter);
+      await adapter.start();
+    });
+  }
+
   /** Adds an adapter; call apply() and start() on it when the registry is already running. */
   register(adapter) {
     if (this.adapters.has(adapter.id)) throw new Error(`integration ${adapter.id} registered twice`);
@@ -85,7 +104,7 @@ export class IntegrationRegistry {
       this.adapters.delete(id);
       this.problems.delete(id);
       await a.stop().catch(() => {});
-      if (forget) await this.store.remove(id);
+      if (forget) await this.storeOf(a).remove(id);
     });
   }
 
@@ -94,6 +113,8 @@ export class IntegrationRegistry {
     if (!a) throw notFound(id);
     return a;
   }
+
+  storeOf(a) { return a.store ?? this.store; }
 
   /** Values from environment variables, by field key. */
   envValues(a) {
@@ -104,12 +125,12 @@ export class IntegrationRegistry {
 
   configuredBy(a) {
     if (Object.keys(this.envValues(a)).length) return 'env';
-    return this.store.has(a.id) ? 'app' : null;
+    return this.storeOf(a).has(a.id) ? 'app' : null;
   }
 
   /** Stored values with environment overrides on top and defaults filled in; secrets included. */
   async effective(a) {
-    const stored = (await this.store.get(a.id)) ?? { values: {}, unreadable: [] };
+    const stored = (await this.storeOf(a).get(a.id)) ?? { values: {}, unreadable: [] };
     return { values: this.normalize(a, withDefaults(a.schema, { ...stored.values, ...this.envValues(a) })), unreadable: stored.unreadable };
   }
 
@@ -148,7 +169,7 @@ export class IntegrationRegistry {
 
   /** Complete values for an update, validated; throws 400 with per-field messages. */
   async resolve(a, update) {
-    const stored = (await this.store.get(a.id))?.values ?? {};
+    const stored = (await this.storeOf(a).get(a.id))?.values ?? {};
     const merged = this.normalize(a, withDefaults(a.schema, { ...mergeUpdate(a.schema, stored, update ?? {}), ...this.envValues(a) }));
     // A stored secret is never sent to a new address: it has to be entered again with it.
     const before = this.normalize(a, withDefaults(a.schema, stored));
@@ -172,7 +193,7 @@ export class IntegrationRegistry {
     return this.serial(async () => {
       if (this.configuredBy(a) === 'env') throw conflict(`${a.name} is set by environment variables (.env). Change it there.`);
       const values = await this.resolve(a, update);
-      await this.store.set(a.id, values, secretKeys(a.schema));
+      await this.storeOf(a).set(a.id, values, secretKeys(a.schema));
       await this.apply(a);
       return this.detail(id);
     });
@@ -183,7 +204,7 @@ export class IntegrationRegistry {
     const a = this.get(id);
     return this.serial(async () => {
       if (this.configuredBy(a) === 'env') throw conflict(`${a.name} is set by environment variables (.env). Remove it there.`);
-      await this.store.remove(a.id);
+      await this.storeOf(a).remove(a.id);
       await this.apply(a);
       return this.detail(id);
     });
