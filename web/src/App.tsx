@@ -18,6 +18,7 @@ import { MonitoringTab } from './features/monitoring/MonitoringTab';
 import { DevicesTab } from './features/devices/DevicesTab';
 import { SetupTab } from './features/setup/SetupTab';
 import { RestartButton } from './features/maintenance/RestartButton';
+import { OnboardingChecklist } from './features/onboarding/OnboardingChecklist';
 
 const WorkflowEditor = lazy(() => import('./features/workflows/WorkflowEditor'));
 const TABS = [
@@ -81,6 +82,7 @@ export default function App() {
       {tab === 'devices' && <DevicesTab />}
       {tab === 'control' && <ControlTab />}
       {tab === 'setup' && <SetupTab />}
+      <OnboardingChecklist />
     </div>
   );
 }

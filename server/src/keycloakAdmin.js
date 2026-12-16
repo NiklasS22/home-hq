@@ -104,6 +104,36 @@ export class KeycloakAdmin {
     };
   }
 
+  /** Whether any account (service accounts excluded) holds the realm role "admin". */
+  async hasAdmin() {
+    const users = (await this.req('GET', '/users?max=200&briefRepresentation=true')) ?? [];
+    for (const u of users) {
+      if (u.username?.startsWith('service-account-')) continue;
+      const roles = (await this.req('GET', `/users/${u.id}/role-mappings/realm`)) ?? [];
+      if (roles.some((r) => r.name === 'admin')) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Creates an enabled account with a permanent password and returns its id. The password goes to Keycloak in the
+   * request body only.
+   */
+  async createUser({ username, email, firstName, lastName, password }) {
+    await this.req('POST', '/users', {
+      username, email, firstName, lastName, enabled: true, emailVerified: true,
+      credentials: [{ type: 'password', value: password, temporary: false }],
+    });
+    const found = (await this.req('GET', `/users?username=${encodeURIComponent(username)}&exact=true&briefRepresentation=true`)) ?? [];
+    const id = found.find((u) => u.username === username.toLowerCase())?.id;
+    if (!id) throw upstream(502, 'the new account was created but could not be found again');
+    return id;
+  }
+
+  async deleteUser(id) {
+    await this.req('DELETE', `/users/${id}`);
+  }
+
   /**
    * Sets the realm roles: none = neither "user" nor "admin" (the dashboard refuses the account), user = "user",
    * admin = "user" + "admin". Keycloak does not let a manage-users service account map or unmap realm-management roles,

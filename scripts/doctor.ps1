@@ -1,9 +1,12 @@
 # Checks every part of Home HQ (Windows setup with start.ps1) and says what is wrong and how to fix it:
 # Node.js, dependencies and web build, Java, Keycloak, the dashboard API, ports, the last start or stop, logon start,
-# the desktop shortcut and the latest errors in .local\logs. Changes nothing.
+# the desktop shortcut, the first-run state and the latest errors in .local\logs. Changes nothing.
 #   powershell -ExecutionPolicy Bypass -File .\scripts\doctor.ps1      (or "Diagnose" in the launcher)
+#   ... doctor.ps1 -SetupCode   only makes a new one-time setup code for the first-run page (while no admin exists;
+#                               "New setup code" in the launcher). Earlier codes stop working.
 # Exit code 0 when Home HQ runs and nothing is wrong, 1 otherwise. Never prints a secret: setting values are not
 # shown, and secrets in log lines are masked.
+param([switch]$SetupCode)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
@@ -82,6 +85,19 @@ if (-not (Test-Path -LiteralPath $envFile)) {
 $ports = Get-HomeHqPorts $cfg
 $bind = Get-BindAddress $cfg
 $dashboardUrl = if ($cfg['DASHBOARD_URL']) { $cfg['DASHBOARD_URL'] } else { "http://localhost:$($ports.Dashboard)" }
+$apiBase = Get-LocalBaseUrl $bind $ports.Dashboard
+
+if ($SetupCode) {
+  $state = Get-HomeHqFirstRun $apiBase
+  if (-not $state) { Write-Host 'Home HQ is not running (or too old for setup codes). Start it first; the start window shows a setup code.' -ForegroundColor Red; exit 1 }
+  if ($state.state -eq 'done') { Write-Host 'Home HQ already has an admin account: sign in instead. No setup code is needed any more.' -ForegroundColor Green; exit 0 }
+  if ($state.state -ne 'needed') { Write-Host "Cannot make a setup code now: $($state.message)" -ForegroundColor Red; exit 1 }
+  $nodeForCode = Use-HomeHqNode $root
+  $code = New-HomeHqSetupCode $root $apiBase $nodeForCode.Exe
+  if (-not $code) { Write-Host 'Making a setup code failed. Run Diagnose for details.' -ForegroundColor Red; exit 1 }
+  Write-HomeHqSetupCode $code $dashboardUrl
+  exit 0
+}
 Write-Check INFO "Dashboard $dashboardUrl (port $($ports.Dashboard)), Keycloak port $($ports.Keycloak), listening on $bind"
 $wsSetting = if ($cfg['WORKSPACE_PATH']) { $cfg['WORKSPACE_PATH'] } else { './workspace' }
 $workspace = [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($wsSetting)) { $wsSetting } else { Join-Path $root $wsSetting }))
@@ -138,6 +154,16 @@ foreach ($svc in @(
     Write-Check FAIL "Port $($svc.Port) is used by Home HQ from another folder ($($owner.Elsewhere))" "Use that copy, or stop it (its stop.ps1) before starting this one. Or set $($svc.UrlKey) in .env to another port."
   } else {
     Write-Check FAIL "Port $($svc.Port) ($($svc.Name)) is used by another program: $(Format-PortOwner $owner)" "Close that program, or set $($svc.UrlKey)=http://localhost:<free port> in .env and start again."
+  }
+}
+if ($running['api']) {
+  $firstRun = Get-HomeHqFirstRun $apiBase
+  if ($firstRun.state -eq 'needed') {
+    Write-Check WARN 'No admin account yet: the first start is not finished' "Open $dashboardUrl and create it with the setup code from the start window. Lost the code? Click New setup code in the launcher (or run scripts\doctor.ps1 -SetupCode)."
+  } elseif ($firstRun.state -eq 'unavailable') {
+    Write-Check WARN "Cannot check for an admin account: $($firstRun.message)" 'Click Restart in the launcher.'
+  } elseif ($firstRun.state -eq 'done') {
+    Write-Check OK 'An admin account exists'
   }
 }
 $notRunning = -not $running['keycloak'] -and -not $running['api'] -and

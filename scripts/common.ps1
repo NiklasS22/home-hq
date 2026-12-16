@@ -226,3 +226,37 @@ function Get-HomeHqRunState([string]$Root) {
     $s | Add-Member -NotePropertyName When -NotePropertyValue $at.ToLocalTime() -PassThru
   } catch { $null }
 }
+
+# --- first run (no admin account yet) ---
+
+# State of the first-run page from the running API: needed / done / unavailable, or $null when the API does not answer
+# or predates it.
+function Get-HomeHqFirstRun([string]$ApiBase) {
+  try { Invoke-RestMethod "$ApiBase/api/setup/first-run" -TimeoutSec 15 } catch { $null }
+}
+
+# Issues a new one-time setup code (server\src\cli\setup-code.js; only its hash is stored) when the first-run page is
+# open, and returns it; $null otherwise. Callers show it to the owner only: never in a transcript or log.
+function New-HomeHqSetupCode([string]$Root, [string]$ApiBase, [string]$NodeExe) {
+  $st = Get-HomeHqFirstRun $ApiBase
+  if (-not $st -or $st.state -ne 'needed' -or -not $NodeExe) { return $null }
+  $ErrorActionPreference = 'Continue'
+  $env:DATA_DIR = Join-Path $Root 'server\data'
+  $out = & $NodeExe (Join-Path $Root 'server\src\cli\setup-code.js') 2>$null
+  if ($LASTEXITCODE -ne 0) { return $null }
+  $code = "$out".Trim()
+  if ($code -notmatch '^[0-9A-Z]{5}(-[0-9A-Z]{5}){3}$') { return $null }
+  $code
+}
+
+# Prints a setup code in a box, with where to enter it.
+function Write-HomeHqSetupCode([string]$Code, [string]$DashboardUrl) {
+  Write-Host ''
+  Write-Host '  +---------------------------------------------------------------+' -ForegroundColor Cyan
+  Write-Host '  |  First start: create your admin account in the browser        |' -ForegroundColor Cyan
+  Write-Host "  |  Open $($DashboardUrl.PadRight(56))|" -ForegroundColor Cyan
+  Write-Host '  |  and enter this one-time setup code:                          |' -ForegroundColor Cyan
+  Write-Host "  |      $($Code.PadRight(57))|" -ForegroundColor Yellow
+  Write-Host '  +---------------------------------------------------------------+' -ForegroundColor Cyan
+  Write-Host '  Lost it? "New setup code" in the Home HQ launcher makes a new one.' -ForegroundColor DarkGray
+}

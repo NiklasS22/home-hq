@@ -1,0 +1,25 @@
+/* First-run welcome page (fr-) and the onboarding checklist dialog (ob-). */
+.fr { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.fr-card { width: min(560px, 100%); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; display: grid; gap: 14px; }
+.fr-title { display: flex; align-items: center; gap: 10px; font-size: 20px; margin: 0; }
+.fr-steps { list-style: none; display: flex; gap: 14px; padding: 0; margin: 0; flex-wrap: wrap; color: var(--text-2); font-size: 13px; }
+.fr-steps li { display: flex; align-items: center; gap: 6px; }
+.fr-steps li.on { color: var(--text); font-weight: 600; }
+.fr-steps li.done { color: var(--accent); }
+.fr-num { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; border: 1px solid currentColor; font-size: 11px; }
+.fr-form { display: grid; gap: 12px; }
+.fr-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.fr-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.fr p { margin: 0; }
+@media (max-width: 520px) { .fr-row { grid-template-columns: 1fr; } }
+
+.ob { width: min(620px, calc(100vw - 32px)); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+.ob::backdrop { background: rgba(0, 0, 0, 0.55); }
+.ob-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ob-head h2 { margin: 0; font-size: 18px; }
+.ob-list { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
+.ob-list li { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ob-list li.done { opacity: 0.7; }
+.ob-list li.done .ob-check { color: var(--accent); }
+.ob-text { flex: 1; min-width: 0; }
+.ob-foot { display: flex; justify-content: flex-end; gap: 8px; }

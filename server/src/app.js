@@ -9,6 +9,7 @@ import { IntegrationRegistry } from './integrations/registry.js';
 import { githubIntegration } from './integrations/github.js';
 import { routerIntegration } from './integrations/router.js';
 import { zigbeeIntegration } from './integrations/zigbee.js';
+import { FirstRunStore } from './firstRun.js';
 import { nodesIntegration } from './integrations/nodes.js';
 import { AgentFiles } from './nodes/agentFiles.js';
 import { NodeService } from './nodes/service.js';
@@ -21,6 +22,7 @@ import { keycloakAuth, requireAccess, requireRole } from './http/auth.js';
 import { devicesRouter } from './http/devices.js';
 import { errorHandler } from './http/errors.js';
 import { filesRouter } from './http/files.js';
+import { firstRunRouter } from './http/firstRun.js';
 import { githubRouter } from './http/github.js';
 import { integrationsRouter, setupRouter } from './http/integrations.js';
 import { monitoringRouter } from './http/monitoring.js';
@@ -59,10 +61,11 @@ function securityHeaders(keycloakPublicUrl) {
  * @param {Record<string, string>} [o.env] set environment variables, for integration overrides
  * @param {import('express').RequestHandler} [o.authenticate] replaces the Keycloak token check (tests)
  * @param {object} [o.integrations] adapter factories to replace (tests)
+ * @param {object} [o.users] replaces the Keycloak user admin client (tests)
  * @param {() => number} [o.now] clock for the node service (tests)
  * @returns {Promise<{ app: import('express').Express, registry: IntegrationRegistry, start: () => Promise<void>, stop: () => Promise<void> }>}
  */
-export async function createApp({ config: cfg, env = {}, authenticate, integrations = {}, now }) {
+export async function createApp({ config: cfg, env = {}, authenticate, integrations = {}, users, now }) {
   const startedAt = new Date().toISOString();
   const data = new DataFiles({ dataDir: cfg.dataDir, seedDir: cfg.seedDir });
   const workspace = new Workspace({ dir: cfg.workspaceDir });
@@ -84,7 +87,7 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   const agentTracker = new AgentTracker(cfg.dataDir);
   await agentTracker.load();
 
-  const keycloakAdmin = new KeycloakAdmin({ baseUrl: cfg.keycloakInternalUrl, realm: cfg.realm, clientSecret: cfg.usersClientSecret });
+  const keycloakAdmin = users ?? new KeycloakAdmin({ baseUrl: cfg.keycloakInternalUrl, realm: cfg.realm, clientSecret: cfg.usersClientSecret });
   const restartEnabled = !!cfg.homeRoot && process.platform === 'win32';
   const logsDir = cfg.homeRoot ? path.join(cfg.homeRoot, '.local', 'logs') : null;
 
@@ -147,6 +150,9 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
     agentTracker.handle(req.body);
     res.json({}); // empty JSON = "no decision" for Claude Code
   });
+
+  // Public until the first admin exists, guarded by the one-time setup code.
+  app.use('/api/setup/first-run', firstRunRouter({ store: new FirstRunStore({ dataDir: cfg.dataDir }), users: keycloakAdmin }));
 
   const auth = authenticate ? { requireAuth: authenticate, issuer: null } : keycloakAuth(cfg);
   app.use('/api', auth.requireAuth, requireAccess);
