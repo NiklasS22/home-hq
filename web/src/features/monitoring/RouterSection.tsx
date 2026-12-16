@@ -5,6 +5,8 @@ import { Kpi } from './MonitoringTab';
 import { SEV_CHIP, timeOf, useDebounced } from './monitoringShared';
 import { ago, usePoll } from '../../lib/usePoll';
 import { monitoringApi } from './api';
+import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
+import { SetupButton, useSourceIntegration } from '../setup/SetupLink';
 import type { LogLevel, RouterData, RouterInterface, RouterSnmpStatus, TrafficSample } from './types';
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
@@ -38,12 +40,24 @@ export function RouterSection({ isAdmin }: { isAdmin: boolean | null }) {
   const ifaces = snmp?.interfaces ?? [];
   const wan = ifaces.find((i) => i.name === snmp?.wan);
   const snmpOk = !!snmp?.configured && !snmp.error && !!snmp.at;
-  const nothing = data && !snmp?.configured && !syslog?.configured;
+  const nothing = useNotConfigured('router', !!data && !snmp?.configured && !syslog?.configured);
+  const inApp = !!useSourceIntegration('router');
 
   return (
     <section className="mon-section">
       <h2 className="mon-section-title"><Router size={18} />Router{data && <span className="muted rt-ip mono">{data.routerIp}</span>}</h2>
-      {!data ? <Loading error={error} /> : nothing ? <SetupHint what="both" /> : (
+      {!data ? <Loading error={error} /> : nothing ? (
+        <div className="card">
+          <NotConfigured source="router" feature="This section">
+            {!inApp && (
+              <details className="rt-manual">
+                <summary>Or set it up by hand on the Home HQ PC</summary>
+                <SetupHint what="both" />
+              </details>
+            )}
+          </NotConfigured>
+        </div>
+      ) : (
         <>
           <div className="kpis">
             <Kpi icon={<Wifi size={18} />} label="Internet"
@@ -72,6 +86,16 @@ export function RouterSection({ isAdmin }: { isAdmin: boolean | null }) {
 }
 
 function SetupHint({ what }: { what: 'both' | 'snmp' | 'syslog' }) {
+  const inApp = !!useSourceIntegration('router');
+  if (inApp && what !== 'both') {
+    return (
+      <div className="rt-setup">
+        <b>{what === 'snmp' ? 'Traffic data (SNMP) is not set up.' : 'The router log (syslog) is not set up.'}</b>
+        <span className="muted">Turn it on in the router settings of Home HQ; the guide there shows each step.</span>
+        <SetupButton source="router" variant="accent" />
+      </div>
+    );
+  }
   return (
     <div className="rt-setup">
       <b>{what === 'both' ? 'Router monitoring is not set up.' : what === 'snmp' ? 'SNMP is not set up.' : 'Router syslog is not set up.'}</b>

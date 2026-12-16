@@ -1,12 +1,6 @@
 /* Monitoring tab. Uses tokens from index.css. */
 .mon, .dev { display: flex; flex-direction: column; gap: 16px; }
 
-.tbi {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px;
-  border: 1px dashed rgba(245, 158, 11, 0.35); border-radius: var(--radius-sm);
-  background: rgba(245, 158, 11, 0.05); font-size: 13px;
-}
-
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .kpi {
   display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px;
@@ -158,3 +152,8 @@
 }
 .mon-search:focus-within { border-color: var(--accent); }
 .mon-search input { background: transparent; border: 0; outline: none; color: var(--text); font: inherit; width: 180px; }
+
+.rt-manual { margin-top: 10px; text-align: left; }
+.rt-manual > summary { cursor: pointer; color: var(--link); font-size: 13px; }
+.rt-manual .rt-setup { margin-top: 8px; }
+.rt-setup > .btn { align-self: flex-start; }

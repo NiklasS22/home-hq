@@ -542,6 +542,12 @@ export function AgentsCard() {
               <span className="muted">
                 Working agents and requests for your input appear here.
               </span>
+              {!demo && !data.lastEventAt && (
+                <span className="muted">
+                  No Claude Code session has reported yet. If you use Claude Code on the Home HQ PC, install its hooks once
+                  under <a href="#setup/maintenance">Setup → Maintenance</a> (admins).
+                </span>
+              )}
             </div>
           </div>
         </div>

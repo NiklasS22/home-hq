@@ -29,7 +29,8 @@ const TABS = [
   { id: 'setup', label: 'Setup' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
-const tabFromHash = (): Tab => TABS.find((t) => `#${t.id}` === location.hash)?.id ?? 'dashboard';
+/** The first hash segment picks the tab; the Setup tab uses the rest, e.g. `#setup/integration/github`. */
+const tabFromHash = (): Tab => TABS.find((t) => t.id === location.hash.slice(1).split('/')[0])?.id ?? 'dashboard';
 
 /** Dashboard layout: the 2x2 grid, or one big card with a switcher in its header. */
 type Layout = 'grid' | 'single';
@@ -61,7 +62,9 @@ function useStored<T extends string>(key: string, allowed: readonly T[], fallbac
 export default function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [layout, setLayout] = useStored<Layout>(LAYOUT_KEY, ['grid', 'single'], 'grid');
-  useEffect(() => { history.replaceState(null, '', tab === 'dashboard' ? '#' : `#${tab}`); }, [tab]);
+  useEffect(() => {
+    if (tabFromHash() !== tab || (tab === 'dashboard' && location.hash.length > 1)) history.replaceState(null, '', tab === 'dashboard' ? '#' : `#${tab}`);
+  }, [tab]);
   // In-page links such as <a href="#monitoring"> switch tabs.
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());

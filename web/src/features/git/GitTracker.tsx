@@ -4,6 +4,7 @@ import { Activity, AlertTriangle, ChevronDown, ChevronUp, ExternalLink, GitBranc
 import { Card, Loading } from '../../ui/Card';
 import { ago, usePoll } from '../../lib/usePoll';
 import { gitApi } from './api';
+import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
 import type { Branch, Commit, GitData } from './types';
 import './GitTracker.css';
 
@@ -127,6 +128,7 @@ function buildLayout(data: GitData): Layout {
 
 export function GitTracker() {
   const { data, error } = usePoll(gitApi.flow, 15000);
+  const githubMissing = useNotConfigured('github', !!data && !data.repo && /not connected/i.test(data.warning ?? '')) && data?.source !== 'demo';
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(initialTab);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -187,6 +189,13 @@ export function GitTracker() {
   };
   const prLabel = (b: Branch) => (b.pr !== undefined ? `PR #${b.pr}` : 'branch');
 
+  if (githubMissing && data.commits.length === 0) {
+    return (
+      <Card icon={<GitBranch size={18} />} title="Git flow" expandable>
+        <NotConfigured source="github" feature="Git flow" />
+      </Card>
+    );
+  }
   if (data.warning && data.commits.length === 0) {
     return (
       <Card icon={<GitBranch size={18} />} title="Git flow" mock={data.source === 'demo'} expandable>

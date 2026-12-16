@@ -9,7 +9,9 @@ import { useIsAdmin } from '../account/useIsAdmin';
 import { usePoll } from '../../lib/usePoll';
 import type { DevicesData } from './types';
 import { RegisterDeviceButton } from './RegisterDevice';
-import { ToBeIntegrated } from '../monitoring/MonitoringTab';
+import { Button, Callout } from '../../ui';
+import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
+import { SetupButton } from '../setup/SetupLink';
 import './Devices.css';
 
 const ICON: Record<DeviceKind, ComponentType<LucideProps>> = {
@@ -30,7 +32,9 @@ export function DevicesTab() {
   const [groupBy, setGroupBy] = useState<'room' | 'kind' | 'integration'>('room');
   const live = usePoll(devicesApi.list, 5000);
   const zigbee = live.data?.zigbee;
-  const isLive = !!zigbee?.configured;
+  const missing = useNotConfigured('zigbee', !!zigbee && !zigbee.configured);
+  const isLive = !!zigbee?.configured && !missing;
+  const [examples, setExamples] = useState(false);
   const devices = useMemo(() => (isLive ? live.data?.devices ?? [] : seedDevices), [isLive, live.data]);
   const isAdmin = !!useIsAdmin();
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
@@ -59,9 +63,25 @@ export function DevicesTab() {
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [shown, groupBy]);
 
+  if (zigbee && missing && !examples) {
+    return (
+      <main className="dev">
+        <div className="card dev-empty">
+          <NotConfigured source="zigbee" feature="Devices">
+            <Button variant="ghost" onClick={() => setExamples(true)}>Show example devices</Button>
+          </NotConfigured>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="dev">
-      <SourceBanner zigbee={zigbee} />
+      {missing ? (
+        <Callout tone="warn" title="Example devices" actions={<><SetupButton source="zigbee" label="Set up Zigbee" /><Button variant="ghost" onClick={() => setExamples(false)}>Hide examples</Button></>}>
+          These are not your devices. Connect Zigbee2MQTT to see your own.
+        </Callout>
+      ) : <SourceBanner zigbee={zigbee} />}
 
       <div className="dev-summary">
         <button className={`dev-count ${status === 'all' ? 'on' : ''}`} onClick={() => setStatus('all')}><b>{counts.total}</b> Devices</button>
@@ -79,7 +99,7 @@ export function DevicesTab() {
           ))}
         </div>
         <label className="mon-search"><Search size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search devices" /></label>
-        {isAdmin && <RegisterDeviceButton zigbee={zigbee} rooms={rooms.filter((r) => r !== 'all' && r !== 'Unassigned')} onRegistered={onRegistered} />}
+        {isAdmin && isLive && <RegisterDeviceButton zigbee={zigbee} rooms={rooms.filter((r) => r !== 'all' && r !== 'Unassigned')} onRegistered={onRegistered} />}
       </div>
 
       {groups.length === 0 && <p className="muted">{devices.length === 0 && isLive ? 'No Zigbee devices yet. Use Register device to pair the first one.' : 'No devices match.'}</p>}
@@ -133,9 +153,7 @@ function SignalBars({ v }: { v: number }) {
 
 function SourceBanner({ zigbee }: { zigbee?: DevicesData['zigbee'] }) {
   if (!zigbee) return null;
-  if (!zigbee.configured) {
-    return <ToBeIntegrated what="Demo devices. Set ZIGBEE2MQTT_URL in .env (address of your Zigbee2MQTT frontend) and restart to see your real Zigbee devices and pair new ones." />;
-  }
+  if (!zigbee.configured) return null;
   if (!zigbee.connected) {
     return (
       <div className="dev-src dev-src-bad">

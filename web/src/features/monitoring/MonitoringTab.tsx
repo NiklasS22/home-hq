@@ -5,6 +5,7 @@ import {
 import { Card, Loading } from '../../ui/Card';
 import { monitoringApi } from './api';
 import { useIsAdmin } from '../account/useIsAdmin';
+import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
 import { ago, usePoll } from '../../lib/usePoll';
 import { RouterSection } from './RouterSection';
 import { SEV_CHIP, timeOf, useDebounced } from './monitoringShared';
@@ -15,15 +16,6 @@ import './Monitoring.css';
 
 const HOUR = 3600_000;
 const STATUS_DOT: Record<HealthStatus, string> = { up: 'dot-ok', degraded: 'dot-warn', down: 'dot-bad' };
-
-export function ToBeIntegrated({ what }: { what: string }) {
-  return (
-    <div className="tbi">
-      <span className="chip chip-warn">To be integrated</span>
-      <span className="muted">{what}</span>
-    </div>
-  );
-}
 
 export function MonitoringTab() {
   const isAdmin = useIsAdmin();
@@ -54,7 +46,7 @@ export function MonitoringTab() {
         <Kpi icon={<Radio size={18} />} label="Zigbee bridge"
           value={!z ? '–' : !z.configured ? 'Off' : z.connected && z.bridgeOnline ? 'Online' : z.connected ? 'Bridge offline' : 'Unreachable'}
           tone={!z || !z.configured ? 'neutral' : z.connected && z.bridgeOnline ? 'ok' : 'bad'}
-          sub={!z ? 'Loading…' : !z.configured ? 'ZIGBEE2MQTT_URL not set' : z.error ?? ([z.version && `v${z.version}`, z.coordinator].filter(Boolean).join(' · ') || 'Connected')} />
+          sub={!z ? 'Loading…' : !z.configured ? 'Not set up yet (Setup tab)' : z.error ?? ([z.version && `v${z.version}`, z.coordinator].filter(Boolean).join(' · ') || 'Connected')} />
         <Kpi icon={<Gauge size={18} />} label="Last check" value={health.data?.checkedAt ? ago(new Date(health.data.checkedAt)) : '–'} tone="neutral"
           sub={health.data ? `every ${health.data.intervalSec}s, history kept 24 h` : 'Waiting for the first check'} />
       </div>
@@ -223,10 +215,11 @@ function zigbeeTitle(e: ZigbeeEvent) {
 }
 
 function ZigbeeCard({ data, error }: { data: ZigbeeMonitorData | null; error: string | null }) {
+  const missing = useNotConfigured('zigbee', !!data && !data.zigbee.configured);
   return (
     <Card icon={<Radio size={18} />} title="Zigbee2MQTT" meta={data?.zigbee.configured ? 'bridge events' : undefined} flush className="mon-zigbee">
-      {!data ? <Loading error={error} /> : !data.zigbee.configured ? (
-        <div className="mon-empty">Zigbee2MQTT is not connected. Set ZIGBEE2MQTT_URL in .env to see bridge events here.</div>
+      {!data ? <Loading error={error} /> : missing || !data.zigbee.configured ? (
+        <NotConfigured source="zigbee" feature="This card" compact />
       ) : data.events.length === 0 ? (
         <div className="mon-empty">No bridge events since the API started.</div>
       ) : (

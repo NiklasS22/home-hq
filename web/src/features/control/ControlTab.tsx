@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { quickActions, rooms as seedRooms, scenes, type Climate, type QuickAction, type Room, type Scene, type Switch } from './mock';
 import { Card } from '../../ui/Card';
-import { ToBeIntegrated } from '../monitoring/MonitoringTab';
+import { Callout } from '../../ui';
 import './Control.css';
 
 const SCENE_ICON: Record<Scene['icon'], ComponentType<LucideProps>> = {
@@ -42,7 +42,9 @@ export function ControlTab() {
 
   return (
     <main className="ctl">
-      <ToBeIntegrated what="Layout mock-up. Rooms, scenes and actions are mock data and only change in this browser. Home Assistant control gets wired up later." />
+      <Callout tone="warn" title="Preview: not connected to your home yet">
+        Rooms, scenes and actions here are examples and only change in this browser. Controlling your home through Home Assistant comes later.
+      </Callout>
 
       <div className="ctl-summary">
         <span className="ctl-stat"><Lightbulb size={16} /><b>{lightsOn}</b> of {allLights.length} lights on</span>

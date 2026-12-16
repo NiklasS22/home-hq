@@ -9,6 +9,7 @@ import { Card, Loading } from '../../ui/Card';
 import { ago, usePoll } from '../../lib/usePoll';
 import { onOpenReview, takePendingReview } from '../agents/agentNeed';
 import { reviewsApi } from './api';
+import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
 import type { MergeState, Proposal } from './types';
 import './ReviewCard.css';
 import { isDraft, reviewLists, type Filter } from './reviewFilters';
@@ -97,6 +98,7 @@ export function ReviewCard() {
 
   const proposals = useMemo(() => data?.proposals ?? [], [data]);
   const live = data?.source === 'github';
+  const githubMissing = useNotConfigured('github', live && !data?.repo && /not connected/i.test(data?.warning ?? '')) && data?.source !== 'demo';
   const canDecide = data?.canDecide !== false;
   const { counts, list, recent } = useMemo(() => {
     const groups = reviewLists(proposals, filter, touched);
@@ -194,7 +196,9 @@ export function ReviewCard() {
       <div className="rv" tabIndex={0} onKeyDown={onKeyDown} aria-label="Feature review carousel, use left and right arrow keys">
         {error && <div className="rv-banner">Refresh failed: {error}</div>}
         {data.warning && proposals.length > 0 && <div className="rv-banner">{data.warning}</div>}
-        {current ? (
+        {githubMissing && proposals.length === 0 ? (
+          <NotConfigured source="github" feature="Feature review" />
+        ) : current ? (
           <div className="rv-stage">
             <button
               type="button"
