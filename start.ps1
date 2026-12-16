@@ -200,11 +200,6 @@ if (-not $cfg['HOME_HQ_HOOK_TOKEN']) {
   $cfg = Read-HomeHqEnv $root
   Write-Host 'Generated HOME_HQ_HOOK_TOKEN in .env.'
 }
-# Claude Code reads it from the user environment (see scripts\install-claude-hooks.ps1).
-if ([Environment]::GetEnvironmentVariable('HOME_HQ_HOOK_TOKEN', 'User') -ne $cfg['HOME_HQ_HOOK_TOKEN']) {
-  [Environment]::SetEnvironmentVariable('HOME_HQ_HOOK_TOKEN', $cfg['HOME_HQ_HOOK_TOKEN'], 'User')
-  Write-Host 'Saved HOME_HQ_HOOK_TOKEN as a user environment variable. Restart Claude Code (and open terminals) to pick it up.'
-}
 
 # --- secret of the Keycloak client the dashboard manages user access with (generated once, never printed) ---
 if (-not $cfg['HOME_HQ_USERS_CLIENT_SECRET']) {
@@ -449,6 +444,19 @@ if (-not $ok) {
   }
   Exit-WithError 'the dashboard API does not answer.' 'Look at .local\logs\api.err.log, or click Diagnose in the launcher.'
 }
+
+# Claude Code reads the hook token from the user environment (see scripts\install-claude-hooks.ps1). The hooks post to
+# port 8088, so another copy on other ports (a test clone) never replaces the token of the copy they report to.
+$userToken = [Environment]::GetEnvironmentVariable('HOME_HQ_HOOK_TOKEN', 'User')
+if ($userToken -ne $cfg['HOME_HQ_HOOK_TOKEN']) {
+  if (-not $userToken -or $ports.Dashboard -eq 8088) {
+    [Environment]::SetEnvironmentVariable('HOME_HQ_HOOK_TOKEN', $cfg['HOME_HQ_HOOK_TOKEN'], 'User')
+    Write-Host 'Saved HOME_HQ_HOOK_TOKEN as a user environment variable. Restart Claude Code (and open terminals) to pick it up.'
+  } else {
+    Write-Host "Left the HOME_HQ_HOOK_TOKEN user variable alone: Claude Code hooks report to port 8088, this copy runs on $($ports.Dashboard)."
+  }
+}
+$userToken = $null
 
 Write-Host "`nReady: open $($cfg['DASHBOARD_URL'])  (logs in .local\logs)" -ForegroundColor Green
 Set-HomeHqRunState $root 'running' "Started; dashboard at $($cfg['DASHBOARD_URL'])"
