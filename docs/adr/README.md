@@ -37,3 +37,4 @@ What gets easier or harder, and what has to change because of it.
 | --- | --- | --- |
 | [0001](0001-code-comments.md) | Code comments describe the code, not the change | Accepted |
 | [0002](0002-ticket-lifecycle.md) | Every change is a GitHub issue that moves through stage labels | Accepted |
+| [0003](0003-server-core-integrations.md) | Server core: composition root, settings store and pluggable integrations | Accepted |
