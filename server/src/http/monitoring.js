@@ -12,7 +12,7 @@ import { requireRole } from './auth.js';
  * @param {() => { routerIp: string, syslog: import('../router.js').RouterSyslog, snmp: import('../router.js').RouterSnmp }} deps.router
  * @param {string|null} deps.logsDir
  */
-export function monitoringRouter({ health, zigbee, router, logsDir }) {
+export function monitoringRouter({ health, zigbee, router, logsDir, nodeEvents = () => [] }) {
   const r = express.Router();
 
   r.get('/health', (_req, res) => res.json(health.snapshot()));
@@ -46,14 +46,14 @@ export function monitoringRouter({ health, zigbee, router, logsDir }) {
     try {
       const { syslog } = router();
       const kc = await readSecurityEvents(logsDir);
-      if (!syslog.configured) return res.json({ ...kc, sources: ['Keycloak'] });
-      const routerEvents = flagFailedLoginBursts(syslog.securityEvents(), 'ROUTER_LOGIN_ERROR')
-        .map(({ user, ...e }) => ({ ...e, detail: maskSecrets(e.detail) }));
-      const events = kc.events.concat(routerEvents).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 300);
-      res.json({
-        available: true, events, sources: kc.available ? ['Keycloak', 'Router'] : ['Router'],
-        message: kc.available ? undefined : kc.message,
-      });
+      const nodes = nodeEvents().map((e) => ({ ...e, detail: maskSecrets(e.detail) }));
+      if (!syslog.configured && !nodes.length) return res.json({ ...kc, sources: ['Keycloak'] });
+      const routerEvents = syslog.configured
+        ? flagFailedLoginBursts(syslog.securityEvents(), 'ROUTER_LOGIN_ERROR').map(({ user, ...e }) => ({ ...e, detail: maskSecrets(e.detail) }))
+        : [];
+      const events = kc.events.concat(routerEvents, nodes).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 300);
+      const sources = [...(kc.available ? ['Keycloak'] : []), ...(syslog.configured ? ['Router'] : []), ...(nodes.length ? ['Nodes'] : [])];
+      res.json({ available: true, events, sources, message: kc.available ? undefined : kc.message });
     } catch (e) { next(e); }
   });
 
