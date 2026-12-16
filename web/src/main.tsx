@@ -1,8 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import './ui/ui.css';
 import App from './App';
-import { ApiError, api, initAuth, keycloak } from './auth';
+import { initAuth, keycloak } from './lib/auth';
+import { ApiError } from './lib/http';
+import { accountApi } from './features/account/api';
 
 const root = createRoot(document.getElementById('root')!);
 
@@ -11,7 +14,7 @@ root.render(<div className="boot">Signing in…</div>);
 /** False when the account is signed in but has neither the "user" nor the "admin" role yet. */
 async function hasAccess(): Promise<boolean> {
   try {
-    await api('/api/me');
+    await accountApi.me();
     return true;
   } catch (err) {
     return !(err instanceof ApiError && err.status === 403);

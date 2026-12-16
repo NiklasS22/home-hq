@@ -1,0 +1,111 @@
+/* UI kit (web/src/ui): shared primitives, prefix `ui-`. Uses only the tokens from index.css. */
+
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-spin { animation: ui-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ui-spin { animation: none; } }
+.spacer { flex: 1; }
+
+/* ---------- status pill ---------- */
+.ui-pill { white-space: nowrap; }
+.ui-pill .dot { width: 7px; height: 7px; box-shadow: none; }
+.ui-pill:not(.chip-ok):not(.chip-warn):not(.chip-bad):not(.chip-info) .dot { background: var(--muted); }
+
+/* ---------- empty state ---------- */
+.ui-empty {
+  flex: 1; min-height: 160px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 24px 16px; text-align: center; color: var(--text-2);
+}
+.ui-empty-compact { min-height: 0; flex: none; padding: 16px; }
+.ui-empty-icon {
+  width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 2px;
+  background: var(--card-2); border: 1px solid var(--border); color: var(--accent);
+}
+.ui-empty-title { color: var(--text); font-size: 15px; }
+.ui-empty-text { max-width: 420px; font-size: 13px; line-height: 1.5; }
+.ui-empty-text p { margin: 0 0 6px; }
+.ui-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+
+/* ---------- callout ---------- */
+.ui-callout {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); border-left-width: 3px; background: var(--card-2); font-size: 13px; color: var(--text-2);
+}
+.ui-callout-icon { flex: none; margin-top: 1px; }
+.ui-callout-body { flex: 1; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.ui-callout-title { color: var(--text); font-weight: 700; margin-bottom: 2px; }
+.ui-callout-text p { margin: 0 0 6px; }
+.ui-callout-text p:last-child { margin-bottom: 0; }
+.ui-callout-actions { display: flex; gap: 6px; flex-wrap: wrap; align-self: center; }
+.ui-callout-info { border-left-color: var(--info); } .ui-callout-info .ui-callout-icon { color: var(--info); }
+.ui-callout-tip { border-left-color: var(--accent); } .ui-callout-tip .ui-callout-icon { color: var(--accent); }
+.ui-callout-ok { border-left-color: var(--ok); background: var(--ok-soft); } .ui-callout-ok .ui-callout-icon { color: var(--ok); }
+.ui-callout-warn { border-left-color: var(--warn); background: var(--warn-soft); } .ui-callout-warn .ui-callout-icon { color: var(--warn); }
+.ui-callout-bad { border-left-color: var(--bad); background: var(--bad-soft); } .ui-callout-bad .ui-callout-icon { color: var(--bad); }
+@media (max-width: 600px) { .ui-callout { flex-wrap: wrap; } .ui-callout-actions { flex-basis: 100%; } }
+
+/* ---------- form ---------- */
+.ui-form { display: flex; flex-direction: column; gap: 16px; }
+.ui-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ui-field-label { font-weight: 600; color: var(--text); font-size: 13px; }
+.ui-field-opt { font-weight: 400; color: var(--muted); }
+.ui-field-help { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.ui-field-error { font-size: 12px; color: var(--bad); line-height: 1.45; }
+.ui-input {
+  height: 36px; width: 100%; padding: 0 10px; font: inherit; font-size: 14px; color: var(--text);
+  background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.ui-input.mono { font-family: var(--mono); font-size: 13px; }
+.ui-input-num { max-width: 180px; }
+select.ui-input { cursor: pointer; }
+.ui-input:hover { border-color: var(--border-strong); }
+.ui-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+.ui-input:disabled { opacity: 0.65; cursor: not-allowed; }
+.has-error .ui-input { border-color: var(--bad); }
+.ui-secret { display: flex; gap: 6px; align-items: center; }
+.ui-secret .ui-input { flex: 1; }
+.ui-secret-stored {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px 0 10px; font-size: 13px;
+  background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-2);
+}
+.ui-secret-stored svg { color: var(--ok); }
+.ui-secret-stored .btn { height: 28px; }
+.ui-secret-removed { border-style: dashed; color: var(--warn); }
+.ui-switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.ui-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ui-switch-track {
+  width: 36px; height: 20px; border-radius: 999px; background: var(--border-strong); position: relative; transition: background 0.15s;
+  flex: none;
+}
+.ui-switch-track span {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform 0.15s;
+}
+.ui-switch input:checked + .ui-switch-track { background: var(--accent); }
+.ui-switch input:checked + .ui-switch-track span { transform: translateX(16px); background: var(--accent-ink); }
+.ui-switch input:focus-visible + .ui-switch-track { box-shadow: var(--focus); }
+.ui-switch input:disabled + .ui-switch-track { opacity: 0.5; }
+
+/* ---------- stepper and wizard ---------- */
+.ui-stepper { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; counter-reset: none; }
+.ui-step button {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-2); color: var(--text-2); font-size: 13px; font-weight: 600;
+}
+.ui-step button:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
+.ui-step button:disabled { cursor: default; }
+.ui-step button:focus-visible { outline: none; box-shadow: var(--focus); }
+.ui-step.is-current button { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+.ui-step-num {
+  width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-variant-numeric: tabular-nums;
+  background: var(--card-2); border: 1px solid var(--border-strong); color: var(--text-2);
+}
+.ui-step.is-current .ui-step-num { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.ui-step-done .ui-step-num { background: var(--ok-soft); border-color: var(--ok-line); color: var(--ok); }
+.ui-step-failed .ui-step-num { background: var(--bad-soft); border-color: var(--bad-line); color: var(--bad); }
+.ui-step-title { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+
+.ui-wizard { display: flex; flex-direction: column; gap: 16px; }
+.ui-wizard-body { min-height: 120px; }
+.ui-wizard-title { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; font-size: 17px; color: var(--text); }
+.ui-wizard-title .muted { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.ui-wizard-nav { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+@media (max-width: 600px) { .ui-step-title { display: none; } .ui-step.is-current .ui-step-title { display: inline; } }

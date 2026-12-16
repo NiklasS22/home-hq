@@ -7,9 +7,10 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview",
-    "test:workflow": "node --test src/components/workflowModel.test.mjs",
-    "test:browser": "playwright test"
+    "test": "node --test \"src/**/*.test.mjs\"",
+    "test:workflow": "node --test src/features/workflows/workflowModel.test.mjs",
+    "test:browser": "playwright test",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
