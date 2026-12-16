@@ -31,6 +31,10 @@ export function loadBootstrap(env = process.env) {
     homeRoot: env.HOME_HQ_ROOT ? path.resolve(env.HOME_HQ_ROOT) : null,
     usersClientSecret: env.HOME_HQ_USERS_CLIENT_SECRET ?? '',
     staticDir: env.STATIC_DIR ? path.resolve(env.STATIC_DIR) : null,
+    // Default for the address nodes dial (nodes integration).
+    dashboardUrl: env.DASHBOARD_URL ? trimSlash(env.DASHBOARD_URL) : null,
+    // Node agent and install scripts the hub serves under /node/.
+    nodeAgentDir: path.resolve(env.NODE_AGENT_DIR ?? path.join(serverRoot, '../node-agent')),
   };
 }
 

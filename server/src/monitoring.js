@@ -154,6 +154,9 @@ const MASKS = [
   [/([?&](?:code|state|session_state)=)[^&\s"']+/g, '$1***'],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '***'],
   [/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, '***'],
+  // Home HQ node tokens and pairing codes (ADR 0004).
+  [/\bhhqn_[A-Za-z0-9_]+/g, 'hhqn_***'],
+  [/\b[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b/g, '*****-*****'],
   [/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}/g, '***'],
 ];
 
