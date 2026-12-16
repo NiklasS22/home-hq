@@ -1,5 +1,6 @@
-import { ArrowRight, CircleCheck, Circle, ListChecks, Plug } from 'lucide-react';
-import { ButtonLink, Callout, Card, EmptyState, Loading, StatusPill } from '../../ui';
+import { ArrowRight, CircleCheck, Circle, ListChecks, Plug, Sparkles } from 'lucide-react';
+import { Button, ButtonLink, Callout, Card, EmptyState, Loading, StatusPill } from '../../ui';
+import { reopenOnboarding } from '../onboarding/state';
 import { ServerUpdateNeeded, useIntegrations, useSetupStatus } from './api';
 import { PreviewBadge } from './PreviewBadge';
 import { setupHref } from './routes';
@@ -32,7 +33,8 @@ export function SetupOverview() {
   return (
     <div className="so">
       <Card icon={<ListChecks size={18} />} title={<>Setup checklist{preview && <PreviewBadge />}</>}
-        meta={s ? `${doneCount} of ${s.items.length} done` : undefined}>
+        meta={s ? `${doneCount} of ${s.items.length} done` : undefined}
+        actions={<Button variant="ghost" icon={<Sparkles size={15} />} onClick={reopenOnboarding} title="Show the next-steps checklist from the first sign-in">Welcome checklist</Button>}>
         {!s ? <Loading error={status.error ? (status.error as Error).message : null} /> : (
           <>
             {s.complete

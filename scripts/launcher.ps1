@@ -109,7 +109,10 @@ Add-Button 'Diagnose' 'scripts\doctor.ps1: checks every part and says what is wr
 }
 
 Add-Header 'Setup'
-Add-Button 'Create admin' 'scripts\create-admin.ps1 (asks for username and password in the console)' {
+Add-Button 'New setup code' 'scripts\doctor.ps1 -SetupCode: a new one-time code for the first-start page in the browser' {
+  Run-Script 'New setup code' 'scripts\doctor.ps1' '-SetupCode'
+}
+Add-Button 'Create admin (console)' 'scripts\create-admin.ps1, optional: the first start creates the admin in the browser' {
   Run-Script 'Create admin' 'scripts\create-admin.ps1'
 }
 Add-Button 'Promote user to admin...' 'scripts\create-admin.ps1 -Username <name> -PromoteOnly' {
@@ -123,7 +126,7 @@ Add-Button 'Promote user to admin...' 'scripts\create-admin.ps1 -Username <name>
   }
   Run-Script 'Promote to admin' 'scripts\create-admin.ps1' "-Username $(Quote $name) -PromoteOnly"
 }
-Add-Button 'Connect GitHub' 'scripts\setup-github.ps1 (token is typed hidden in the console)' {
+Add-Button 'Connect GitHub (console)' 'scripts\setup-github.ps1, optional: Setup > GitHub in the dashboard does the same' {
   Run-Script 'Connect GitHub' 'scripts\setup-github.ps1'
 }
 Add-Button 'Install Claude Code hooks' 'scripts\install-claude-hooks.ps1' {

@@ -458,12 +458,20 @@ if ($userToken -ne $cfg['HOME_HQ_HOOK_TOKEN']) {
 }
 $userToken = $null
 
+# A fresh install without an admin gets a one-time setup code for the welcome page.
+$setupCode = New-HomeHqSetupCode $root $apiBase $node.Exe
+
 Write-Host "`nReady: open $($cfg['DASHBOARD_URL'])  (logs in .local\logs)" -ForegroundColor Green
 Set-HomeHqRunState $root 'running' "Started; dashboard at $($cfg['DASHBOARD_URL'])"
 Complete-Run
+# Shown only after the transcript (start.log) has stopped, so the code is never written to a log file.
+if ($setupCode) { Write-HomeHqSetupCode $setupCode $cfg['DASHBOARD_URL'] }
 if ($Open) {
   # Start-Process runs whatever it is given, so only hand it a web address.
   $url = $cfg['DASHBOARD_URL'] -as [Uri]
-  Start-Process $url.AbsoluteUri
+  # The code travels in the fragment, which the browser never sends to a server; the page removes it from the address.
+  $target = if ($setupCode) { "$($url.AbsoluteUri.Split('#')[0])#setup-code=$setupCode" } else { $url.AbsoluteUri }
+  Start-Process $target
+  if ($setupCode) { Read-Host 'Press Enter to close this window' | Out-Null }
 }
 exit 0

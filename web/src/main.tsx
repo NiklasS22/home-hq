@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import './ui/ui.css';
 import App from './App';
-import { initAuth, keycloak } from './lib/auth';
+import { initAuth, keycloak, setLoginHint } from './lib/auth';
 import { ApiError } from './lib/http';
 import { accountApi } from './features/account/api';
+import { firstRunApi, takeCodeFromUrl } from './features/onboarding/api';
+import { FirstRunPage, FirstRunUnavailable } from './features/onboarding/FirstRunPage';
 
 const root = createRoot(document.getElementById('root')!);
 
@@ -21,6 +23,30 @@ async function hasAccess(): Promise<boolean> {
   }
 }
 
+/** Before any login: a fresh install without an admin gets the welcome page instead of the login redirect. */
+async function firstRun(): Promise<boolean> {
+  const code = takeCodeFromUrl();
+  let state;
+  try { state = await firstRunApi.state(); } catch { return false; }
+  if (!state || state.state === 'done') return false;
+  const signIn = (username?: string) => {
+    if (username) setLoginHint(username);
+    root.render(<div className="boot">Signing in…</div>);
+    startApp();
+  };
+  root.render(
+    <StrictMode>
+      {state.state === 'needed'
+        ? <FirstRunPage state={state} initialCode={code} onSignIn={signIn} />
+        : <FirstRunUnavailable message={state.message} onSignIn={() => signIn()} />}
+    </StrictMode>,
+  );
+  return true;
+}
+
+firstRun().then((shown) => { if (!shown) startApp(); });
+
+function startApp() {
 initAuth()
   .then(hasAccess)
   .then((ok) =>
@@ -49,3 +75,4 @@ initAuth()
       </div>,
     ),
   );
+}

@@ -119,7 +119,7 @@ export function firstRunRouter({ store, users, limiter = new AttemptLimiter(), l
     if (!(await store.matches(body(req).code))) {
       limiter.fail(client(req));
       log.warn(`[first-run] wrong setup code from ${client(req)}`);
-      return refuse(res, 401, 'bad_code', 'That setup code is not valid. Use the newest code from the Home HQ start window, or get a new one with Diagnose > New setup code.'), false;
+      return refuse(res, 401, 'bad_code', 'That setup code is not valid. Use the newest code from the Home HQ start window, or get a new one with New setup code in the Home HQ launcher.'), false;
     }
     return true;
   }
