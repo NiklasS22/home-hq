@@ -147,6 +147,10 @@ a.su-item { text-decoration: none; }
 .si-guide > .ui-wizard { padding: 4px 14px 14px; }
 .si-step-test { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 10px; }
 .si-step-test .ui-callout { align-self: stretch; }
+.si-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.si-cmd { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.si-cmd code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border);
+  font-size: 12px; white-space: pre-wrap; word-break: break-all; user-select: all; }
 .si-settings { display: flex; flex-direction: column; gap: 12px; }
 .si-settings .ui-form { max-width: 560px; }
 .si-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border); }
