@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, PlugZap, Save, Settings2, Trash2, Undo2 } from 'lucide-react';
 import { Button, Callout, Card, Loading, SchemaForm, StatusPill, Wizard, initialValues, toPayload, validate, type FormValues, type WizardStep } from '../../ui';
 import { Markdown, parseMarkdown, PLAIN_MD } from '../../lib/markdown';
+import { ApiError, fieldMessages } from '../../lib/http';
 import { useIsAdmin } from '../account/useIsAdmin';
 import { refreshSetup, setupApi, ServerUpdateNeeded } from './api';
 import { PreviewBadge } from './PreviewBadge';
@@ -45,12 +46,14 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
   const [test, setTest] = useState<TestResult | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [step, setStep] = useState(0);
+  /** Field messages from the last server answer; cleared on the next edit. */
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [guideOpen, setGuideOpen] = useState(detail.status !== 'ok');
   const formRef = useRef<HTMLDivElement>(null);
 
   const fromEnv = detail.configuredBy === 'env';
   const readOnly = !isAdmin || fromEnv;
-  const errors = validate(fields, values);
+  const errors = { ...serverErrors, ...validate(fields, values, initial) };
   const payload = toPayload(fields, values);
   const dirty = JSON.stringify(payload) !== JSON.stringify(toPayload(fields, initial));
   const st = STATUS[detail.status];
@@ -59,7 +62,10 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
     if (!fromEnv && Object.keys(errors).length) { setShowAllErrors(true); setTest(null); return; }
     setBusy('test'); setNotice(null);
     try {
-      setTest(await setupApi.test(detail.id, fromEnv ? undefined : payload));
+      const result = await setupApi.test(detail.id, fromEnv ? undefined : payload);
+      const fieldErrors = fieldMessages((result.details as { fields?: unknown } | undefined)?.fields);
+      if (fieldErrors) { setServerErrors(fieldErrors); setShowAllErrors(true); }
+      setTest(result);
     } catch (e) {
       setTest({ ok: false, message: (e as Error).message });
     } finally { setBusy(null); }
@@ -76,6 +82,7 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
       setNotice({ tone: 'ok', text: 'Saved. Home HQ uses the new settings right away.' });
       refreshSetup();
     } catch (e) {
+      if (e instanceof ApiError && e.fields) { setServerErrors(e.fields); setShowAllErrors(true); }
       setNotice({ tone: 'bad', text: `Not saved: ${(e as Error).message}` });
     } finally { setBusy(null); }
   };
@@ -149,7 +156,7 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
         <section className="si-settings" ref={formRef} aria-label="Settings">
           <h3 className="si-h">Settings</h3>
           {fields.length === 0 ? <p className="muted">Nothing to fill in.</p> : (
-            <SchemaForm fields={fields} values={values} initial={initial} errors={errors} onChange={(v) => { setValues(v); setNotice(null); setTest(null); }}
+            <SchemaForm fields={fields} values={values} initial={initial} errors={errors} onChange={(v) => { setValues(v); setNotice(null); setTest(null); setServerErrors({}); }}
               readOnly={readOnly} showAllErrors={showAllErrors} />
           )}
           {(!guideOpen || guide[step]?.check !== 'test') && testResult}

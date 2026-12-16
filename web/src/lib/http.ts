@@ -2,9 +2,12 @@ import { keycloak } from './auth';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** Per-field messages the server sends with a 400 for invalid values. */
+  fields?: Record<string, string>;
+  constructor(status: number, message: string, fields?: Record<string, string>) {
     super(message);
     this.status = status;
+    this.fields = fields;
   }
 }
 
@@ -21,7 +24,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
+  if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText, fieldMessages(body.fields));
   return body as T;
 }
 
@@ -38,3 +41,10 @@ export function resource<T>(path: string): Resource<T> {
 }
 
 export const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+/** Keeps only string messages from an untrusted `fields` object. */
+export function fieldMessages(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out = Object.fromEntries(Object.entries(v).filter(([, m]) => typeof m === 'string'));
+  return Object.keys(out).length ? out : undefined;
+}

@@ -40,3 +40,15 @@ test('urls, hosts and numbers get plain-language errors', () => {
   assert.match(validateField(fields[3], '70000'), /1 to 65535/);
   assert.match(validateField(fields[3], 'abc'), /number/);
 });
+
+test('a changed address asks again for stored secrets', () => {
+  const zigbee = [
+    { key: 'url', label: 'URL', type: 'url', required: true },
+    { key: 'token', label: 'Token', type: 'secret' },
+  ];
+  const initial = { url: 'http://a:8080', token: { set: true } };
+  assert.equal(validate(zigbee, initial, initial).token, undefined);
+  assert.match(validate(zigbee, { ...initial, url: 'http://b:8080' }, initial).token, /enter this again/);
+  assert.equal(validate(zigbee, { url: 'http://b:8080', token: 'new' }, initial).token, undefined);
+  assert.equal(validate(zigbee, { url: 'http://b:8080', token: null }, initial).token, undefined);
+});

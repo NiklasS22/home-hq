@@ -83,11 +83,24 @@ export function validateField(f: FieldSpec, v: unknown): string | null {
   }
 }
 
-export function validate(fields: FieldSpec[], values: FormValues): FormErrors {
+/**
+ * Checks every field. With `initial`, a changed url or host also asks again for every stored secret: the server
+ * never sends a saved secret to a new address.
+ */
+export function validate(fields: FieldSpec[], values: FormValues, initial?: FormValues): FormErrors {
   const errors: FormErrors = {};
   for (const f of fields) {
     const e = validateField(f, values[f.key]);
     if (e) errors[f.key] = e;
+  }
+  const moved = !!initial && fields.some((f) => (f.type === 'url' || f.type === 'host') && String(values[f.key] ?? '').trim() !== String(initial[f.key] ?? '').trim());
+  if (moved) {
+    for (const f of fields) {
+      const v = values[f.key];
+      if (f.type === 'secret' && isSecretState(v) && v.set && !errors[f.key]) {
+        errors[f.key] = 'You changed the address, so enter this again (or remove it). A saved secret is never sent to a new address.';
+      }
+    }
   }
   return errors;
 }
