@@ -20,23 +20,47 @@ Set `DEMO_DATA=true` in `.env` to show the old mock data (seed files in `server/
 | `keycloak` | Login, registration, user management (realm `home`) | 8080 |
 | `keycloak-db` | Postgres for Keycloak | internal |
 
-## Run it on Windows without Docker
+## First start (Windows)
 
-No VM needed. Requires Node.js 20+ and PowerShell; the script downloads a portable Java 21 and Keycloak into `.local\` on first run.
+Nothing to install first: no Docker, no VM, not even Node.js.
+
+1. Get the code: `git clone https://github.com/NiklasS22/home-hq.git` (or download the ZIP from GitHub and unpack it).
+2. In that folder, run once:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1 -StartAtLogon
+   ```
+   It puts a **Start Home HQ** icon on the desktop and starts Home HQ whenever you log on to Windows.
+3. Double-click **Start Home HQ**. The first start downloads what is missing (about 1 GB, a few minutes), then opens the dashboard. Click **Register** to create your account, then make it admin once with **Promote user to admin...** in the Home HQ launcher (the "Home HQ" icon).
+
+Router, Zigbee and GitHub are optional and not needed to start; set them up later (see [Optional integrations](#optional-integrations-any-time-later)).
+
+**Home HQ is down?** Double-click **Start Home HQ**. If that fails, click **Diagnose** in the Home HQ launcher (or run `powershell -ExecutionPolicy Bypass -File .\scripts\doctor.ps1`): it checks every part and says what is wrong and what to do, for example "Home HQ was stopped on ... and nobody has started it since".
+
+### What start.ps1 does
+
+`start.ps1` (behind the icon; `-Open` opens the browser, `-Rebuild` forces a web build) is safe to run at any time:
+
+- Checks disk space and the ports, and names the program when a port is taken by something else.
+- Uses your Node.js if it is the version in `.nvmrc` or newer, otherwise downloads a portable Node.js. Downloads Java 21 and Keycloak once. All of it goes into `.local\` (`.local` is gitignored).
+- Creates `.env` with random passwords on the first start (the Keycloak admin login is in there), runs `npm ci` and builds the web app when they are missing or out of date.
+- Starts only what isn't running, and restarts a Keycloak or API that hangs or whose code changed.
+- Writes its output to `.local\logs\start.log`, also when the logon task starts it hidden.
+
+Keycloak runs in dev mode with a file database under `.local\` (fine for one home PC; heap capped at 512 MB) on http://localhost:8080, the dashboard on http://localhost:8088. To use other ports, set `KEYCLOAK_PUBLIC_URL` and `DASHBOARD_URL` in `.env` (behind a proxy: `KEYCLOAK_PORT` / `DASHBOARD_PORT`). `stop.ps1` stops this copy's Keycloak and API and nothing else.
+
+`start.ps1` also generates `HOME_HQ_HOOK_TOKEN` in `.env` and sets it as a user environment variable for the Claude Code hooks (only for the copy on port 8088, which the hooks report to).
+
+From a terminal instead of the icons:
 
 ```powershell
-cd home-hq
-powershell -ExecutionPolicy Bypass -File .\start.ps1     # add -Rebuild after changing web code
+powershell -ExecutionPolicy Bypass -File .\start.ps1 -Open
 powershell -ExecutionPolicy Bypass -File .\stop.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\doctor.ps1
 ```
-
-Then open http://localhost:8088 and click **Register**. Keycloak runs in dev mode with a file database under `.local\` (fine for one home PC; Keycloak's heap is capped at 512 MB). The Keycloak admin login is in `.env`.
-
-On first run `start.ps1` also generates `HOME_HQ_HOOK_TOKEN` in `.env` and sets it as a user environment variable (for the Claude Code hooks). It passes `HOME_HQ_HOOK_TOKEN`, `GITHUB_TOKEN`, `GITHUB_REPO` and `DEMO_DATA` from `.env` to the API.
 
 ### Launcher (click instead of typing)
 
-A small window with a button for each command: open dashboard, start, stop, restart, pull and restart (`scripts\update.ps1`), create or promote an admin, connect GitHub, install the Claude Code hooks, and open the logs or repo folder. It shows whether the dashboard (:8088) and Keycloak (:8080) are up. Every command opens its own PowerShell console, so you see the output and type usernames, passwords and tokens there. Plain PowerShell + WinForms, nothing to install, a few MB of RAM while open.
+A small window with a button for each command: open dashboard, start, stop, restart, pull and restart (`scripts\update.ps1`), diagnose (`scripts\doctor.ps1`), create or promote an admin, connect GitHub, install the Claude Code hooks, and open the logs or repo folder. It shows whether the dashboard and Keycloak are up, or "Home HQ is not running: click Start". Every command opens its own PowerShell console, so you see the output and type usernames, passwords and tokens there. Plain PowerShell + WinForms, nothing to install, a few MB of RAM while open.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1   # once: "Home HQ" and "Start Home HQ" shortcuts
@@ -46,7 +70,7 @@ Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -Fil
 
 **Start Home HQ** (desktop icon, also created by `install-launcher.ps1`) is the one-click start after a reboot: it runs `start.ps1 -Open`, which starts Keycloak and the dashboard if they aren't running yet, waits until both answer and opens `DASHBOARD_URL` in your browser. When Home HQ is already running it only opens the dashboard. The console shows progress and closes on success; on failure it stays open with the error and the path to `.local\logs`.
 
-`install-launcher.ps1 -StartAtLogon` also starts Home HQ when you log on to Windows (a scheduled task "Home HQ start" for your account only, no admin rights; `-NoStartAtLogon` removes it). Without either switch it asks.
+`install-launcher.ps1 -StartAtLogon` also starts Home HQ when you log on to Windows (a scheduled task "Home HQ start" for your account only, no admin rights; `-NoStartAtLogon` removes it). Without either switch it asks. Moved the folder? Run `install-launcher.ps1` again from the new place; `doctor.ps1` tells you when the icon or the task points elsewhere.
 
 ### Maintenance in the dashboard (admins)
 
@@ -54,9 +78,9 @@ Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -Fil
 
 User access goes through the Keycloak client `home-hq-users`, a service account with only `view-users` and `manage-users` in realm `home`. `start.ps1` creates it with `scripts\setup-users-client.ps1` and keeps its secret as `HOME_HQ_USERS_CLIENT_SECRET` in `.env`. Keycloak doesn't let that account change Keycloak admin rights, so accounts promoted with `create-admin.ps1` (which also get `manage-users`) are lowered in the Keycloak admin console.
 
-### Phase 2 setup (once)
+### Optional integrations (any time later)
 
-All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
+None of these is needed to run Home HQ. All scripts: `powershell -ExecutionPolicy Bypass -File .\scripts\<name>.ps1`. Restart with `.\stop.ps1` then `.\start.ps1` afterwards.
 
 1. **Admin user** – `create-admin.ps1` creates a user in realm `home` with the `admin` and `user` roles (needed to approve/merge PRs) and the realm-management roles `manage-users`/`view-users`, so the **Manage users** link in the user menu opens the home realm's admin console. To promote the account you already registered: `create-admin.ps1 -Username <name> -PromoteOnly`. Sign out and in again afterwards.
 2. **GitHub** – `setup-github.ps1` asks for the repo (default `NiklasS22/home-hq`) and a token (hidden input), saves `GITHUB_REPO`/`GITHUB_TOKEN` in `.env` and checks read access. It prints a link to create a fine-grained token with the right permissions prefilled (contents, pull requests, issues: write; checks, metadata: read). Select **only the home-hq repository** and an expiry date.
