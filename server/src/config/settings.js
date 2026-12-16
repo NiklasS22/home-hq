@@ -17,7 +17,7 @@ export function checkSettingsFile(data) {
   if (data.version !== VERSION) return `unknown version ${data.version}`;
   if (!isPlainObject(data.integrations)) return 'integrations is not an object';
   for (const [id, entry] of Object.entries(data.integrations)) {
-    if (!/^[a-z0-9-]{1,40}$/.test(id)) return `bad integration id ${JSON.stringify(id)}`;
+    if (!/^[a-z0-9][a-z0-9:-]{0,79}$/.test(id)) return `bad integration id ${JSON.stringify(id)}`;
     if (!isPlainObject(entry) || !isPlainObject(entry.values)) return `integration ${id} has no values`;
     for (const [key, v] of Object.entries(entry.values)) {
       const ok = v === null || ['string', 'number', 'boolean'].includes(typeof v)

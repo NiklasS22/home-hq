@@ -189,3 +189,21 @@ test('testFetch follows same-origin redirects only and keeps headers at home', a
   await assert.rejects(testFetch('file:///etc/passwd', { fetchImpl: fake }), /Only http\/https/);
   await assert.rejects(testFetch('gopher://x', { fetchImpl: fake }), /Only/);
 });
+
+test('integrations can be added and removed at runtime, with node-style ids', async () => {
+  let stopped = false;
+  const node = {
+    id: 'node:pi-1', name: 'Pi', description: 'A node', category: 'nodes',
+    schema: { fields: [{ key: 'label', label: 'Label', type: 'text', required: true }] },
+    isConfigured: (v) => Boolean(v.label), status: () => ({ status: 'ok' }),
+    test: async () => ({ ok: true, message: 'ok' }), configure: async () => {}, start: async () => {}, stop: async () => { stopped = true; },
+  };
+  built.registry.register(node);
+  const saved = await call('PUT', `/api/integrations/${encodeURIComponent('node:pi-1')}`, { body: { values: { label: 'Kitchen' } } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.status, 'ok');
+  await built.registry.unregister('node:pi-1', { forget: true });
+  assert.equal(stopped, true);
+  assert.equal((await call('GET', `/api/integrations/${encodeURIComponent('node:pi-1')}`)).status, 404);
+  assert.ok(!(await fs.readFile(path.join(dataDir, 'settings.json'), 'utf8')).includes('node:pi-1'));
+});

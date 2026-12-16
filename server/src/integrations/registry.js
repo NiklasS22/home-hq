@@ -46,12 +46,26 @@ export class IntegrationRegistry {
     this.queue = Promise.resolve();
   }
 
-  /** @param {Integration} adapter */
+  /** Adds an adapter; call apply() and start() on it when the registry is already running. */
   register(adapter) {
     if (this.adapters.has(adapter.id)) throw new Error(`integration ${adapter.id} registered twice`);
     if (!CATEGORIES.includes(adapter.category)) throw new Error(`integration ${adapter.id}: bad category`);
     this.adapters.set(adapter.id, adapter);
     return adapter;
+  }
+
+  /**
+   * Removes an integration at runtime (e.g. a node that left) and stops it.
+   * @param {{ forget?: boolean }} [o] forget = also delete its stored settings
+   */
+  unregister(id, { forget = false } = {}) {
+    const a = this.get(id);
+    return this.serial(async () => {
+      this.adapters.delete(id);
+      this.problems.delete(id);
+      await a.stop().catch(() => {});
+      if (forget) await this.store.remove(id);
+    });
   }
 
   get(id) {

@@ -70,7 +70,8 @@ Every integration is an adapter that implements one interface:
 ```
 
 `integrations/registry.js` owns the adapters. It merges stored values with environment overrides, validates,
-saves, and calls `configure()` so a saved config applies at once (hot reconfigure, no restart). Adapters keep their
+saves, and calls `configure()` so a saved config applies at once (hot reconfigure, no restart). Adapters can be
+registered and unregistered at runtime (ids may contain `:`, e.g. `node:<id>` from ADR 0004). Adapters keep their
 live client behind a getter (`adapter.client`), so routes always use the current one after a reconfigure.
 
 "Test connection" uses user-entered addresses, so it only allows `http`/`https` (`ws`/`wss` for Zigbee2MQTT), has a
