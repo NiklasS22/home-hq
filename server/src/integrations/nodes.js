@@ -2,6 +2,8 @@
 // See docs/adr/0004-home-server-nodes.md.
 import crypto from 'node:crypto';
 import { reason } from './net.js';
+import { invalid } from './schema.js';
+import { configProblems, configSchema, configState, normalizeConfig } from '../nodes/config.js';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -102,5 +104,75 @@ export function nodesIntegration({ nodes, defaultUrl, fetchImpl = (...a) => fetc
     },
     async start() { nodes.start(); },
     async stop() { await nodes.stop(); },
+  };
+}
+
+const when = (ms) => new Date(ms).toISOString();
+
+/**
+ * One approved node (`node:<id>`): its schema is the v1 config the node's capabilities allow, its values are the
+ * latest desired config version kept in nodes.json. The hub cannot reach the node; it only stores what the node pulls.
+ * @param {object} o
+ * @param {import('../nodes/service.js').NodeService} o.nodes
+ * @param {string} o.nodeId
+ * @returns {import('./registry.js').Integration}
+ */
+export function nodeIntegration({ nodes, nodeId }) {
+  const node = () => nodes.getNode(nodeId);
+  const first = node();
+
+  function status() {
+    const n = node();
+    const state = nodes.state(n);
+    if (state === 'disabled') return { status: 'disabled', message: 'Disabled: Home HQ refuses its requests until it is enabled.' };
+    if (state === 'expired') return { status: 'error', message: 'Its credential expired after 90 days without rotation. Run the install command again.' };
+    const health = nodes.health(n);
+    if (health === 'offline') return { status: 'error', message: n.lastSeenAt ? `Offline since ${when(n.lastSeenAt)}.` : 'No heartbeat yet.' };
+    if (health === 'late') return { status: 'warning', message: `Late: last heartbeat ${when(n.lastSeenAt)}.` };
+    const version = n.configVersion ?? 0;
+    const cs = configState(n);
+    if (cs === 'error') return { status: 'error', message: n.applyError };
+    if (cs === 'pending') return { status: 'warning', message: `Online; waiting for it to apply config version ${version}.` };
+    return { status: 'ok', message: `Online, config version ${version} applied.` };
+  }
+
+  return {
+    id: `node:${nodeId}`,
+    get name() { return nodes.find(nodeId)?.name ?? nodeId; },
+    description: `Home server ${first.hostname} (${first.platform}/${first.arch}): settings it pulls from Home HQ.`,
+    category: 'nodes',
+    schema: configSchema(first.capabilities),
+    protocols: ['http:', 'https:'],
+    normalize: normalizeConfig,
+    validate(values) {
+      const errors = configProblems(values);
+      if (Object.keys(errors).length) throw invalid(Object.values(errors).join('; '), errors);
+      return null;
+    },
+    isConfigured: () => true,
+    store: {
+      async get() { return { values: nodes.desired(node()).values, unreadable: [] }; },
+      has: () => (nodes.find(nodeId)?.configVersion ?? 0) > 0,
+      async set(_id, values) { await nodes.saveConfig(nodeId, values); },
+      // Reset = a new version with the agent's defaults, so the node is told about it like any other change.
+      async remove() { if (nodes.find(nodeId)) await nodes.saveConfig(nodeId, {}); },
+    },
+    status,
+    async test() {
+      const n = node();
+      const health = nodes.health(n);
+      const version = n.configVersion ?? 0;
+      const current = n.appliedVersion === version
+        ? `runs the latest config (version ${version})`
+        : `runs config version ${n.appliedVersion ?? 'none'}, the latest is ${version}`;
+      return {
+        ok: health === 'online',
+        message: `The settings are valid. ${n.name} is ${health} and ${current}. Saved settings reach it with its next heartbeat.`,
+        details: { health, configVersion: version, appliedVersion: n.appliedVersion ?? null },
+      };
+    },
+    async configure() {},
+    async start() {},
+    async stop() {},
   };
 }

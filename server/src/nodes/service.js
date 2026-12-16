@@ -5,6 +5,8 @@ import {
   newNodeId, newNodeToken, newPairingCode, newPairingId, normalizeCode, sameHash, sha256, tokenNodeId, verificationNumber,
 } from './codes.js';
 import { RateLimiter, SlidingCount } from './limiter.js';
+import { MAX_VERSIONS, agentValues, configState } from './config.js';
+import { parseHeartbeat, summaryMetrics } from './metrics.js';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
@@ -41,7 +43,6 @@ export class NodeError extends Error {
 }
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
-const clip = (v, n) => (typeof v === 'string' ? v.replace(/[\0-\x1f\x7f]/g, '').slice(0, n) : null);
 
 /** Validates the enrollment facts a node reports about itself; throws invalid_request. */
 function machineFacts(body) {
@@ -61,12 +62,13 @@ export class NodeService extends EventEmitter {
    * @param {object} o
    * @param {import('./store.js').NodeStore} o.store
    * @param {{ commands: (hubUrl: string, code: string) => Promise<{ windows: string|null, debian: string|null }> }} o.agentFiles
+   * @param {import('./metrics.js').NodeMetrics} o.metrics
    * @param {() => number} [o.now]
    * @param {(msg: string) => void} [o.log]
    */
-  constructor({ store, agentFiles, now = Date.now, log = (m) => console.log(m) }) {
+  constructor({ store, agentFiles, metrics, now = Date.now, log = (m) => console.log(m) }) {
     super();
-    Object.assign(this, { store, agentFiles, now, log });
+    Object.assign(this, { store, agentFiles, metrics, now, log });
     /** @type {{ publicUrl: string, enrollmentEnabled: boolean, heartbeatSeconds: number, offlineAfterSeconds: number } | null} */
     this.settings = null;
     this.running = false;
@@ -80,6 +82,7 @@ export class NodeService extends EventEmitter {
     this.lastHeartbeat = new Map();
     this.lastRotate = new Map();
     this.timer = null;
+    this.metricsTimer = null;
     this.saveTimer = null;
   }
 
@@ -93,13 +96,19 @@ export class NodeService extends EventEmitter {
     clearInterval(this.timer);
     this.timer = setInterval(() => this.sweep().catch((e) => this.log(`[nodes] sweep failed: ${e.message}`)), 30_000);
     this.timer.unref?.();
+    clearInterval(this.metricsTimer);
+    this.metricsTimer = setInterval(() => this.metrics.save(), 10 * MIN);
+    this.metricsTimer.unref?.();
   }
 
   async stop() {
     this.running = false;
     clearInterval(this.timer);
+    clearInterval(this.metricsTimer);
     this.timer = null;
+    this.metricsTimer = null;
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; await this.store.save(); }
+    await this.metrics.save();
   }
 
   /** Saves soon, for frequent small changes such as lastSeenAt. */
@@ -136,6 +145,13 @@ export class NodeService extends EventEmitter {
       const p = this.pairings.get(n.pairingId);
       if (p) Object.assign(p, { state: 'expired', closedAt: t });
       this.securityEvent('NODE_PENDING_EXPIRED', 'low', 'Pending node expired', `${n.hostname} (${n.id}) was not approved within 10 minutes and was deleted`, n.address);
+    }
+    for (const n of this.store.nodes) {
+      if (n.state === 'active' && n.lastSeenAt != null && this.health(n) === 'offline' && !n.offlineNoted) {
+        n.offlineNoted = true;
+        this.nodeEvent(n, 'offline', `Offline: no heartbeat since ${iso(n.lastSeenAt)}`);
+        this.saveLater();
+      }
     }
     for (const [id, p] of this.pairings) {
       if (p.state === 'waiting' && t > p.expiresAt) Object.assign(p, { state: 'expired', closedAt: p.expiresAt });
@@ -336,27 +352,61 @@ export class NodeService extends EventEmitter {
     return node.state === 'active' && (node.rotateRequestedAt != null || this.now() - node.tokenIssuedAt >= LIMITS.rotateEveryMs);
   }
 
-  /** Records that the node is alive; metrics, services and config are handled by the heartbeat ticket (#46). */
+  /**
+   * Records a heartbeat: hub clock for lastSeenAt, validated metrics and services, apply state of the config.
+   * Faster than once per 10 s is refused before anything is stored.
+   */
   heartbeat(node, body, address) {
     const t = this.now();
     const last = this.lastHeartbeat.get(node.id);
     if (last != null && t - last < LIMITS.minHeartbeatMs) {
       throw new NodeError(429, 'rate_limited', 'Heartbeats come too fast.', LIMITS.minHeartbeatMs - (t - last));
     }
+    let hb;
+    try { hb = parseHeartbeat(body); } catch (err) { throw new NodeError(400, 'invalid_request', err.message); }
     this.lastHeartbeat.set(node.id, t);
-    const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
-    const version = clip(b.agentVersion, 32);
-    if (version && /^[0-9A-Za-z.+-]+$/.test(version) && version !== node.agentVersion) {
-      this.nodeEvent(node, 'agent_version', `Agent ${node.agentVersion ?? '?'} → ${version}`);
-      node.agentVersion = version;
+    if (hb.agentVersion && hb.agentVersion !== node.agentVersion) {
+      this.nodeEvent(node, 'agent_version', `Agent ${node.agentVersion ?? '?'} → ${hb.agentVersion}`);
+      node.agentVersion = hb.agentVersion;
     }
     if (address !== node.address) {
       this.nodeEvent(node, 'address', `Address ${node.address ?? '?'} → ${address}`);
       node.address = address;
     }
+    if (node.offlineNoted) {
+      node.offlineNoted = false;
+      this.nodeEvent(node, 'online', 'Back online');
+    }
     node.lastSeenAt = t;
+    if (node.state === 'active') {
+      this.applyState(node, hb);
+      this.metrics.record(node.id, hb);
+    }
     this.saveLater();
-    return { state: node.state, configVersion: node.configVersion ?? 0, heartbeatSeconds: this.heartbeatSeconds, rotate: this.rotationDue(node) };
+    return { state: node.state, configVersion: node.configVersion ?? 0, heartbeatSeconds: this.heartbeatFor(node), rotate: this.rotationDue(node) };
+  }
+
+  /** Notes what the agent reports about the config it runs. */
+  applyState(node, hb) {
+    if (hb.appliedVersion !== (node.appliedVersion ?? null) && hb.appliedVersion != null) {
+      this.nodeEvent(node, 'config_applied', `Applied config version ${hb.appliedVersion}`);
+    }
+    node.appliedVersion = hb.appliedVersion;
+    if (hb.applyError) {
+      // The agent reports the error for the version it pulled last; it keeps running on the one before.
+      const version = node.pulledVersion ?? node.configVersion ?? 0;
+      if (hb.applyError !== node.applyError || version !== node.applyErrorVersion) this.nodeEvent(node, 'config_error', hb.applyError);
+      node.applyError = hb.applyError;
+      node.applyErrorVersion = version;
+    } else {
+      node.applyError = null;
+      node.applyErrorVersion = null;
+    }
+  }
+
+  /** Heartbeat interval in seconds for this node: its own setting, else the hub's. */
+  heartbeatFor(node) {
+    return this.desired(node).values.heartbeatSeconds ?? this.heartbeatSeconds;
   }
 
   /** Issues a new token; the one used for this request stays valid until the new one is used, at most 10 minutes. */
@@ -375,11 +425,16 @@ export class NodeService extends EventEmitter {
 
   // ---------- nodes (dashboard) ----------
 
+  /**
+   * online, late after 3 missed intervals, offline after offlineAfterSeconds; all by the hub's clock. A node with a
+   * long interval of its own goes offline only after 4 missed intervals, so it does not skip "late" or flap.
+   */
   health(node) {
     if (node.lastSeenAt == null) return 'offline';
     const age = this.now() - node.lastSeenAt;
-    if (age <= 3 * this.heartbeatSeconds * 1000) return 'online';
-    return age <= (this.settings?.offlineAfterSeconds ?? 300) * 1000 ? 'late' : 'offline';
+    const interval = this.heartbeatFor(node) * 1000;
+    if (age <= 3 * interval) return 'online';
+    return age <= Math.max((this.settings?.offlineAfterSeconds ?? 300) * 1000, 4 * interval) ? 'late' : 'offline';
   }
 
   state(node) {
@@ -392,8 +447,9 @@ export class NodeService extends EventEmitter {
     return {
       id: node.id, name: node.name, hostname: node.hostname, platform: node.platform, arch: node.arch,
       state: this.state(node), health: this.health(node), lastSeenAt: iso(node.lastSeenAt), agentVersion: node.agentVersion,
-      configVersion: node.configVersion ?? 0, appliedVersion: node.appliedVersion ?? null, capabilities: node.capabilities,
-      metrics: { cpu: null, memory: null, disk: null },
+      configVersion: node.configVersion ?? 0, appliedVersion: node.appliedVersion ?? null, applyError: node.applyError ?? null,
+      configState: configState(node), capabilities: node.capabilities,
+      metrics: summaryMetrics(this.metrics.latest(node.id)),
     };
   }
 
@@ -405,8 +461,62 @@ export class NodeService extends EventEmitter {
       ...(node.state === 'pending' ? { verification: node.verification } : {}),
       createdAt: iso(node.createdAt), approvedAt: iso(node.approvedAt), credentialIssuedAt: iso(node.tokenIssuedAt),
       rotationPending: this.rotationDue(node),
-      history: [], services: [],
+      latest: this.latestDetail(node.id),
+      services: this.metrics.latest(node.id)?.services ?? [],
+      history: this.metrics.history(node.id),
       events: (node.events ?? []).map((e) => ({ ...e, at: iso(e.at), ...(admin ? {} : { message: e.type === 'address' || e.type === 'enrolled' ? e.type : e.message }) })),
+    };
+  }
+
+  latestDetail(id) {
+    const l = this.metrics.latest(id);
+    if (!l) return null;
+    const m = l.metrics;
+    return { at: iso(l.at), uptime: l.uptime, load: m.load, memory: m.memory, disks: m.disks, temperature: m.temperature, battery: m.battery };
+  }
+
+  // ---------- config (versioned, pulled by the node) ----------
+
+  /** Latest desired config; version 0 with no values (agent defaults) until the first save. */
+  desired(node) {
+    return node.config?.versions?.[0] ?? { version: node.configVersion ?? 0, values: {}, savedAt: null };
+  }
+
+  /** What GET /api/node-agent/config answers; remembers the version, so an apply error can be matched to it. */
+  agentConfig(node) {
+    if (node.state !== 'active') throw new NodeError(403, 'pending', 'This node is waiting for approval in Home HQ.');
+    const d = this.desired(node);
+    if (node.pulledVersion !== d.version) { node.pulledVersion = d.version; this.saveLater(); }
+    return { version: d.version, values: agentValues(d.values) };
+  }
+
+  /** Stores validated values as a new version; keeps the last 10. */
+  async saveConfig(id, values) {
+    const node = this.getNode(id);
+    if (node.state !== 'active') throw new NodeError(409, 'pending', 'Approve the node first.');
+    const version = (node.configVersion ?? 0) + 1;
+    const clean = Object.fromEntries(Object.entries(values ?? {}).filter(([, v]) => v != null && v !== ''));
+    node.config = { versions: [{ version, savedAt: this.now(), values: clean }, ...(node.config?.versions ?? [])].slice(0, MAX_VERSIONS) };
+    node.configVersion = version;
+    this.nodeEvent(node, 'config_saved', `Config version ${version} saved`);
+    await this.store.save();
+    return version;
+  }
+
+  /** @returns stored values of one kept version, or throws 404 */
+  configVersion(id, version) {
+    const node = this.getNode(id);
+    const v = (node.config?.versions ?? []).find((x) => x.version === version);
+    if (!v) throw new NodeError(404, 'not_found', `Version ${version} is not kept (only the last ${MAX_VERSIONS} are).`);
+    return v.values;
+  }
+
+  configInfo(id) {
+    const node = this.getNode(id);
+    return {
+      version: node.configVersion ?? 0, appliedVersion: node.appliedVersion ?? null, applyError: node.applyError ?? null,
+      state: configState(node),
+      versions: (node.config?.versions ?? []).map((v) => ({ version: v.version, savedAt: iso(v.savedAt), values: v.values })),
     };
   }
 
@@ -451,6 +561,7 @@ export class NodeService extends EventEmitter {
     this.store.data.nodes = this.store.nodes.filter((n) => n !== node);
     this.lastHeartbeat.delete(id);
     this.lastRotate.delete(id);
+    this.metrics.remove(id);
     await this.store.save();
     this.securityEvent('NODE_REMOVED', 'medium', 'Node removed', `${node.hostname} (${node.id}) removed by ${by}; its credential no longer works`);
     this.emit('removed', id);

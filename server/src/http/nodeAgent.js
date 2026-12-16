@@ -62,13 +62,10 @@ export function nodeAgentRouter({ nodes }) {
   };
 
   r.post('/heartbeat', authed, json('32kb'), (req, res) => {
-    res.json(nodes.heartbeat(req.node, req.body, clientAddress(req)));
+    res.json(nodes.heartbeat(req.node, req.body ?? null, clientAddress(req)));
   });
 
-  r.get('/config', authed, (req, res) => {
-    if (req.node.state !== 'active') return res.status(403).json({ error: 'This node is waiting for approval in Home HQ.', code: 'pending' });
-    res.json({ version: req.node.configVersion ?? 0, values: {} });
-  });
+  r.get('/config', authed, (req, res) => res.json(nodes.agentConfig(req.node)));
 
   r.post('/rotate', authed, json('1kb'), async (req, res, next) => {
     try { res.json(await nodes.rotate(req.node, req.usedHash)); } catch (err) { next(err); }

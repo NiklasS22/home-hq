@@ -10,8 +10,9 @@ import { githubIntegration } from './integrations/github.js';
 import { routerIntegration } from './integrations/router.js';
 import { zigbeeIntegration } from './integrations/zigbee.js';
 import { FirstRunStore } from './firstRun.js';
-import { nodesIntegration } from './integrations/nodes.js';
+import { nodeIntegration, nodesIntegration } from './integrations/nodes.js';
 import { AgentFiles } from './nodes/agentFiles.js';
+import { NodeMetrics } from './nodes/metrics.js';
 import { NodeService } from './nodes/service.js';
 import { NodeStore } from './nodes/store.js';
 import { KeycloakAdmin } from './keycloakAdmin.js';
@@ -81,8 +82,13 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   const nodeStore = new NodeStore({ dataDir: cfg.dataDir });
   await nodeStore.load();
   const agentFiles = new AgentFiles({ dir: cfg.nodeAgentDir });
-  const nodes = new NodeService({ store: nodeStore, agentFiles, ...(now ? { now } : {}) });
+  const nodeMetrics = new NodeMetrics({ dataDir: cfg.dataDir, ...(now ? { now } : {}) });
+  await nodeMetrics.load(new Set(nodeStore.nodes.map((n) => n.id)));
+  const nodes = new NodeService({ store: nodeStore, agentFiles, metrics: nodeMetrics, ...(now ? { now } : {}) });
   registry.register((integrations.nodes ?? nodesIntegration)({ nodes, defaultUrl: cfg.dashboardUrl }));
+  for (const n of nodeStore.nodes) if (n.state === 'active') registry.register(nodeIntegration({ nodes, nodeId: n.id }));
+  nodes.on('approved', (n) => registry.add(nodeIntegration({ nodes, nodeId: n.id })).catch((e) => console.error(`[nodes] ${e.message}`)));
+  nodes.on('removed', (id) => { if (registry.adapters.has(`node:${id}`)) registry.unregister(`node:${id}`).catch(() => {}); });
 
   const agentTracker = new AgentTracker(cfg.dataDir);
   await agentTracker.load();
@@ -163,7 +169,7 @@ export async function createApp({ config: cfg, env = {}, authenticate, integrati
   app.use('/api/files', filesRouter({ workspace }));
   app.use('/api/devices', devicesRouter({ zigbee: () => zigbee.client }));
   app.use('/api/monitoring', monitoringRouter({ health, zigbee: () => zigbee.client, router: () => router, logsDir, nodeEvents: () => nodes.securityEvents() }));
-  app.use('/api/nodes', nodesRouter({ nodes }));
+  app.use('/api/nodes', nodesRouter({ nodes, registry }));
   app.use('/api/integrations', integrationsRouter({ registry }));
   app.use('/api/setup', setupRouter({ registry, users: keycloakAdmin }));
   app.use('/api/admin', maintenanceRouter({
