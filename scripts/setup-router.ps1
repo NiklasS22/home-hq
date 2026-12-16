@@ -1,3 +1,5 @@
+# Optional: Setup > Router in the app does the same with live checks and needs no script. This script is the
+# terminal alternative and writes to .env, which then wins over the app's settings.
 # Connects Home HQ to the router without its web UI login: SNMP v2c read-only for traffic and uptime, remote
 # syslog for the router log. Writes ROUTER_* settings to .env, adds a Windows Firewall rule for the syslog port
 # and prints the steps for the TP-Link router UI (German). Community strings are never printed.

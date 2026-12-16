@@ -74,7 +74,7 @@ Or run it directly: `powershell -WindowStyle Hidden -ExecutionPolicy Bypass -Fil
 
 ### Maintenance in the dashboard (admins)
 
-**Setup → Maintenance** does what the launcher does while Home HQ runs: status of the API, Keycloak, Zigbee2MQTT and the router feeds, the running commit and whether `origin/main` is ahead, the actions Restart, Pull & restart, Rebuild web, Stop Home HQ and Install/repair Claude Code hooks (fixed scripts, one at a time, each logged with the admin's name), and user access (grant access, make admin, remove access). Commands that take a token or password (`setup-github.ps1`, `setup-router.ps1`, `create-admin.ps1`) stay scripts; the section shows them ready to copy. To start Home HQ when it is down you still need the launcher, `start.ps1` or logon start.
+**Setup → Maintenance** does what the launcher does while Home HQ runs: status of the API, Keycloak, Zigbee2MQTT and the router feeds, the running commit and whether `origin/main` is ahead, the actions Restart, Pull & restart, Rebuild web, Stop Home HQ and Install/repair Claude Code hooks (fixed scripts, one at a time, each logged with the admin's name), and user access (grant access, make admin, remove access). Commands that take a token or password (`setup-github.ps1`, `setup-router.ps1`, `create-admin.ps1`) stay scripts (the router is also set up in Setup → Router); the section shows them ready to copy. To start Home HQ when it is down you still need the launcher, `start.ps1` or logon start.
 
 User access goes through the Keycloak client `home-hq-users`, a service account with only `view-users` and `manage-users` in realm `home`. `start.ps1` creates it with `scripts\setup-users-client.ps1` and keeps its secret as `HOME_HQ_USERS_CLIENT_SECRET` in `.env`. Keycloak doesn't let that account change Keycloak admin rights, so accounts promoted with `create-admin.ps1` (which also get `manage-users`) are lowered in the Keycloak admin console.
 
@@ -227,20 +227,22 @@ protocols, each optional:
   only from `ROUTER_IP`, listens only on this PC's address in the router's network, keeps the newest 2000 lines in
   `DATA_DIR/router-log.json` and flags logins, failed logins, attacks, firewall drops, new devices and WAN up/down.
 
-Setup on Windows (menu names from the German TP-Link Archer VR web UI):
+Setup: open **Setup → Router** in the app and follow the steps. Each step is checked live: the router answers (its
+address is suggested from this PC's default gateway), SNMP answers with the community (a random one is suggested),
+the Windows Firewall rule for the syslog port exists (the app shows the one command to run in an administrator
+PowerShell; Home HQ never runs elevated) and the first log line arrived from the router's address. Settings apply when
+you save, without a restart.
 
-1. Run `powershell -ExecutionPolicy Bypass -File .\scripts\setup-router.ps1`. It writes `ROUTER_IP`,
-   `ROUTER_SYSLOG_PORT` and a random `ROUTER_SNMP_COMMUNITY` to `.env` (never printed; it can put it on the
-   clipboard once), adds a Windows Firewall rule that allows the syslog port only from the router (needs
-   administrator rights; it offers to open an elevated window) and prints the router steps below with your values.
-2. Router UI → Erweitert → Systemtools → **SNMP-Einstellungen**: SNMP-Agent on, SNMP-Agent für WAN off,
-   Read-Only-Community = the generated value, Write-Community = a different random value (not the default `private`),
+`scripts\setup-router.ps1` is optional: it does the same from a terminal and writes the `ROUTER_*` values to `.env`
+instead (then the app shows them read-only). Router menu names for the German TP-Link Archer VR web UI:
+
+1. Erweitert → Systemtools → **SNMP-Einstellungen**: SNMP-Agent on, SNMP-Agent für WAN off,
+   Read-Only-Community = the random value, Write-Community = a different random value (not the default `private`),
    Trap-Manager-IP empty.
-3. Router UI → Erweitert → Systemtools → **Systemprotokoll → Protokolleinstellungen**: send the log to this PC's IP
+2. Erweitert → Systemtools → **Systemprotokoll → Protokolleinstellungen**: send the log to this PC's IP
    on port 514, level *Information* (*Debug* adds a PPP keep-alive line every 10 s).
-4. Recommended: a DHCP address reservation for this PC (Erweitert → Netz → DHCP-Server → Adressreservierung), so
+3. Recommended: a DHCP address reservation for this PC (Erweitert → Netz → DHCP-Server → Adressreservierung), so
    the router keeps sending to the right address.
-5. Restart Home HQ (`.\stop.ps1`, then `.\start.ps1`).
 
 Notes: SNMP v2c sends the community in clear text on the LAN, which is why it is read-only and random, and SNMP for
 WAN stays off. The WAN interface is picked by name (`ppp0`, `ptm0`, …); set `ROUTER_WAN_IF` if the wrong one is shown.

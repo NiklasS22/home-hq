@@ -1,7 +1,7 @@
 import { api, isNotFound, send } from '../../lib/http';
 import { shared, useShared } from '../../lib/shared';
 import { previewIntegrations } from './mock';
-import type { DiscoveryNetwork, DiscoveryResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
+import type { CheckResult, DiscoveryNetwork, DiscoveryResult, IntegrationDetail, IntegrationSummary, SetupStatus, TestResult } from './types';
 
 /** The server predates the integrations API (it answers 404). Shown as "update needed" outside development. */
 export class ServerUpdateNeeded extends Error {
@@ -49,6 +49,9 @@ export const setupApi = {
   /** Searches the chosen networks (at most two, private, /24 or smaller). Admin only. */
   discover: (id: string, networks: string[]) =>
     write(() => send<DiscoveryResult>('POST', `${path(id)}/discover`, { networks }), previewIntegrations.discover),
+  /** Runs one guide step's live check on the given (unsaved) values. Admin only. */
+  check: (id: string, check: string, values?: Record<string, unknown>) =>
+    write(() => send<CheckResult>('POST', `${path(id)}/checks/${encodeURIComponent(check)}`, values ? { values } : {}), () => previewIntegrations.check(id, check, values)),
   remove: (id: string) => write(() => send<IntegrationDetail>('DELETE', path(id)), () => previewIntegrations.remove(id)),
   status: () => read(() => api<SetupStatus>('/api/setup/status'), previewIntegrations.status),
 };

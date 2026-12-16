@@ -19,12 +19,27 @@ export type GuideStep = {
   title: string;
   /** Markdown. */
   body: string;
-  /** 'test': the step passes when "Test connection" succeeds. */
-  check?: 'test';
+  /** 'test': the step passes when "Test connection" succeeds. Any other value names a live check of the integration. */
+  check?: string;
+  /** Seconds: while the check is pending, it runs again this often (e.g. "waiting for the first log line"). */
+  watch?: number;
   /** The step offers an opt-in search of the local network (`/discover`) that fills in the form. */
   discover?: boolean;
   /** In-app link shown as a button under the step, e.g. `#devices/register`. */
   link?: { label: string; href: string };
+};
+
+/** Result of a guide step's live check (`POST /api/integrations/:id/checks/:check`). */
+export type CheckResult = {
+  ok: boolean;
+  message: string;
+  /** Not failed, still waiting for something. */
+  pending?: boolean;
+  details?: unknown;
+  /** Suggested form values by field key. */
+  fill?: Record<string, unknown>;
+  /** One command for the owner to copy and run, e.g. in an administrator PowerShell. */
+  command?: string;
 };
 
 export type IntegrationDetail = IntegrationSummary & {

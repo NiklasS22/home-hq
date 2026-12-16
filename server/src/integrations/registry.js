@@ -13,7 +13,8 @@ export const CATEGORIES = ['core', 'network', 'devices', 'development', 'nodes']
  * @property {string} description
  * @property {'core'|'network'|'devices'|'development'|'nodes'} category
  * @property {{ fields: object[] }} schema
- * @property {object[]} [guide]
+ * @property {GuideStep[] | ((values: object) => GuideStep[])} [guide] setup steps; a function gets the effective values
+ * @property {Record<string, (values: object) => Promise<CheckResult>>} [checks] read-only live checks named by guide steps
  * @property {Record<string, string>} [env] field key -> environment variable that overrides it
  * @property {string[]} [protocols] URL schemes accepted by its url fields (default http/https)
  * @property {(values: object) => object} [normalize] tidies values before validation (e.g. adds a missing scheme)
@@ -26,6 +27,24 @@ export const CATEGORIES = ['core', 'network', 'devices', 'development', 'nodes']
  * @property {(values: object) => Promise<void>} configure apply effective values (stop, rebuild, start)
  * @property {() => Promise<void>} start
  * @property {() => Promise<void>} stop
+ */
+
+/**
+ * @typedef {object} GuideStep
+ * @property {string} title
+ * @property {string} body markdown
+ * @property {string} [check] 'test' = Test connection; any other value names one of the adapter's `checks`
+ * @property {number} [watch] seconds: the web app re-runs the check this often while the step is open and not ok
+ */
+
+/**
+ * @typedef {object} CheckResult
+ * @property {boolean} ok
+ * @property {string} message
+ * @property {boolean} [pending] not failed, still waiting for something (e.g. the first packet)
+ * @property {object} [details]
+ * @property {Record<string, unknown>} [fill] suggested form values by field key
+ * @property {string} [command] one command for the owner to copy and run (e.g. in an admin PowerShell)
  */
 
 const conflict = (message) => Object.assign(new Error(message), { status: 409 });
@@ -123,7 +142,7 @@ export class IntegrationRegistry {
       ...(await this.summary(a)),
       schema: publicSchema(a.schema),
       values: publicValues(a.schema, values),
-      ...(a.guide ? { guide: a.guide } : {}),
+      ...(a.guide ? { guide: typeof a.guide === 'function' ? a.guide(values) : a.guide } : {}),
     };
   }
 
@@ -199,6 +218,25 @@ export class IntegrationRegistry {
     const a = this.get(id);
     if (!a.discover) throw notFound(`${id}/discover`);
     return a.discover.run(networks);
+  }
+
+  /** Runs one guide-step check on unsaved values (merged with the stored ones), like test(). */
+  async check(id, checkId, update) {
+    const a = this.get(id);
+    const fn = Object.hasOwn(a.checks ?? {}, checkId) ? a.checks[checkId] : null;
+    if (!fn) throw Object.assign(new Error(`no check "${checkId}" for ${a.name}`), { status: 404 });
+    let values;
+    try {
+      values = await this.resolve(a, update);
+    } catch (err) {
+      if (err.status === 400) return { ok: false, message: err.message, details: { fields: err.fields } };
+      throw err;
+    }
+    try {
+      return await fn(values);
+    } catch (err) {
+      return { ok: false, message: err.message || 'Check failed' };
+    }
   }
 
   /** Configures one adapter from its effective values; a failure is shown as its status, not thrown. */

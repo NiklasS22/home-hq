@@ -39,6 +39,10 @@ export function integrationsRouter({ registry }) {
     } catch (e) { next(e); }
   });
 
+  r.post('/:id/checks/:check', requireRole('admin'), async (req, res, next) => {
+    try { res.json(await registry.check(req.params.id, req.params.check, body(req).values ?? {})); } catch (e) { next(e); }
+  });
+
   r.delete('/:id', requireRole('admin'), async (req, res, next) => {
     try {
       const detail = await registry.reset(req.params.id);
