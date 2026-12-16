@@ -9,10 +9,12 @@ export function usePoll<T>(res: Resource<T> | null, ms: number) {
   const alive = useRef(true);
   const key = res?.key ?? null;
   const current = useRef(key);
-  current.current = key;
   // The latest loader for this key; resources are often built inline, so only the key is a dependency.
   const loader = useRef(res);
-  loader.current = res;
+  useEffect(() => {
+    current.current = key;
+    loader.current = res;
+  });
 
   const load = useCallback(async () => {
     const r = loader.current;

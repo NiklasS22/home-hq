@@ -4,7 +4,8 @@ import { Callout, Card, StatusPill } from '../../ui';
 import { useIsAdmin } from '../account/useIsAdmin';
 import { MaintenancePanel } from '../maintenance/MaintenancePanel';
 import { useIntegrations, useSetupStatus } from './api';
-import { GUIDE_CATEGORIES, GUIDES, GuideView, useChecklists } from './GuidesPanel';
+import { GUIDE_CATEGORIES, GUIDES, useChecklists } from './guides';
+import { GuideView } from './GuidesPanel';
 import { IntegrationPanel } from './IntegrationPanel';
 import { parseSetupRoute, resolveAlias, setupHref, type SetupRoute } from './routes';
 import { SetupOverview } from './SetupOverview';
@@ -131,7 +132,7 @@ export function SetupTab() {
         {current.view === 'integration' && (
           unknownId && !alias
             ? <NotFound text={`This Home HQ server has no integration called "${unknownId}" yet. It may arrive with a server update.`} />
-            : <IntegrationPanel id={current.id} />
+            : <IntegrationPanel key={current.id} id={current.id} />
         )}
         {current.view === 'guide' && (guide
           ? <GuideView guide={guide} checklists={checklists} openGuide={(slug) => go({ view: 'guide', slug })} />

@@ -8,15 +8,13 @@ import { PreviewBadge } from './PreviewBadge';
 import { STATUS } from './status';
 import type { IntegrationDetail, TestResult } from './types';
 
-/** One integration, rendered only from what the server sends: status, guide steps and a settings form from its schema. */
+/** One integration (keyed by id by the caller, so state starts fresh per integration), rendered only from what the server sends: status, guide steps and a settings form from its schema. */
 export function IntegrationPanel({ id }: { id: string }) {
   const [detail, setDetail] = useState<IntegrationDetail | null>(null);
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     let alive = true;
-    setDetail(null);
-    setError(null);
     setupApi.integration(id).then(
       (r) => { if (alive) { setDetail(r.value); setPreview(r.preview); } },
       (e) => { if (alive) setError(e); },
@@ -73,6 +71,8 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
     try {
       const next = await setupApi.save(detail.id, payload);
       onChange(next);
+      setValues(initialValues(next.schema.fields, next.values));
+      setShowAllErrors(false);
       setNotice({ tone: 'ok', text: 'Saved. Home HQ uses the new settings right away.' });
       refreshSetup();
     } catch (e) {
@@ -84,7 +84,9 @@ function IntegrationEditor({ detail, preview, onChange }: { detail: IntegrationD
     if (!confirm(`Disconnect ${detail.name}? Its saved settings, including any secrets, are deleted. You can set it up again later.`)) return;
     setBusy('remove'); setNotice(null); setTest(null);
     try {
-      onChange(await setupApi.remove(detail.id));
+      const next = await setupApi.remove(detail.id);
+      onChange(next);
+      setValues(initialValues(next.schema.fields, next.values));
       refreshSetup();
     } catch (e) {
       setNotice({ tone: 'bad', text: `Not disconnected: ${(e as Error).message}` });

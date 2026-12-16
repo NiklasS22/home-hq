@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { GitPullRequest, Radio, Router } from 'lucide-react';
 import { EmptyState } from '../../ui';
 import { useIsAdmin } from '../account/useIsAdmin';
-import { SetupButton, useSourceIntegration } from './SetupLink';
+import { SetupButton } from './SetupLink';
 import type { Source } from './routes';
 
 const COPY: Record<Source, { icon: ReactNode; title: string; text: string }> = {
@@ -37,11 +37,3 @@ export function NotConfigured({ source, feature, compact, children }: { source: 
   );
 }
 
-/**
- * Whether `source` is not set up. Uses the server's integration status when it has one, otherwise
- * `legacy`, the card's own reading of its endpoint (servers without the integrations API).
- */
-export function useNotConfigured(source: Source, legacy: boolean): boolean {
-  const integration = useSourceIntegration(source);
-  return integration ? integration.status === 'unconfigured' : legacy;
-}

@@ -4,7 +4,8 @@ import { Activity, AlertTriangle, ChevronDown, ChevronUp, ExternalLink, GitBranc
 import { Card, Loading } from '../../ui/Card';
 import { ago, usePoll } from '../../lib/usePoll';
 import { gitApi } from './api';
-import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
+import { NotConfigured } from '../setup/NotConfigured';
+import { useNotConfigured } from '../setup/useSource';
 import type { Branch, Commit, GitData } from './types';
 import './GitTracker.css';
 

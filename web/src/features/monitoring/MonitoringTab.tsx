@@ -5,7 +5,8 @@ import {
 import { Card, Loading } from '../../ui/Card';
 import { monitoringApi } from './api';
 import { useIsAdmin } from '../account/useIsAdmin';
-import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
+import { NotConfigured } from '../setup/NotConfigured';
+import { useNotConfigured } from '../setup/useSource';
 import { ago, usePoll } from '../../lib/usePoll';
 import { RouterSection } from './RouterSection';
 import { SEV_CHIP, timeOf, useDebounced } from './monitoringShared';

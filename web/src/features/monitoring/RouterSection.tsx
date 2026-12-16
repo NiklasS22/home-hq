@@ -5,8 +5,9 @@ import { Kpi } from './MonitoringTab';
 import { SEV_CHIP, timeOf, useDebounced } from './monitoringShared';
 import { ago, usePoll } from '../../lib/usePoll';
 import { monitoringApi } from './api';
-import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
-import { SetupButton, useSourceIntegration } from '../setup/SetupLink';
+import { NotConfigured } from '../setup/NotConfigured';
+import { SetupButton } from '../setup/SetupLink';
+import { useNotConfigured, useSourceIntegration } from '../setup/useSource';
 import type { LogLevel, RouterData, RouterInterface, RouterSnmpStatus, TrafficSample } from './types';
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];

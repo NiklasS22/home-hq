@@ -10,7 +10,8 @@ import { usePoll } from '../../lib/usePoll';
 import type { DevicesData } from './types';
 import { RegisterDeviceButton } from './RegisterDevice';
 import { Button, Callout } from '../../ui';
-import { NotConfigured, useNotConfigured } from '../setup/NotConfigured';
+import { NotConfigured } from '../setup/NotConfigured';
+import { useNotConfigured } from '../setup/useSource';
 import { SetupButton } from '../setup/SetupLink';
 import './Devices.css';
 
