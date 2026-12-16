@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fromGraphql, getReviews, mapLimit, mergeStateOf, requestRebase, resetCaches, swr, toProposal, updateBranch,
+  configureGithub, fromGraphql, getReviews, mapLimit, mergeStateOf, requestRebase, resetCaches, swr, toProposal, updateBranch,
 } from '../src/github.js';
 
 const SHA = 'c'.repeat(40);
@@ -16,9 +16,7 @@ const realFetch = globalThis.fetch;
 let calls;
 let routes;
 beforeEach(() => {
-  process.env.GITHUB_TOKEN = 'test-token';
-  process.env.GITHUB_REPO = 'owner/home-hq';
-  process.env.GITHUB_API = 'http://gh.test';
+  configureGithub({ token: 'test-token', repo: 'owner/home-hq', api: 'http://gh.test' });
   resetCaches();
   calls = [];
   routes = [];

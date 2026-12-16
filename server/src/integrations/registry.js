@@ -1,0 +1,214 @@
+// Integration registry: owns the adapters, merges stored settings with environment overrides, validates, saves and
+// applies a new configuration at once (hot reconfigure). See docs/adr/0003-server-core-integrations.md.
+import {
+  invalid, mergeUpdate, publicSchema, publicValues, secretKeys, validateValues, withDefaults,
+} from './schema.js';
+
+export const CATEGORIES = ['core', 'network', 'devices', 'development', 'nodes'];
+
+/**
+ * @typedef {object} Integration
+ * @property {string} id
+ * @property {string} name
+ * @property {string} description
+ * @property {'core'|'network'|'devices'|'development'|'nodes'} category
+ * @property {{ fields: object[] }} schema
+ * @property {object[]} [guide]
+ * @property {Record<string, string>} [env] field key -> environment variable that overrides it
+ * @property {string[]} [protocols] URL schemes accepted by its url fields (default http/https)
+ * @property {(values: object) => object} [normalize] tidies values before validation (e.g. adds a missing scheme)
+ * @property {(values: object) => string|null} [validate] cross-field check on complete values
+ * @property {() => { status: string, message?: string }} status live state, used when configured
+ * @property {(values: object) => boolean} isConfigured whether these effective values turn the integration on
+ * @property {(values: object) => Promise<{ ok: boolean, message: string, details?: object }>} test
+ * @property {(values: object) => Promise<void>} configure apply effective values (stop, rebuild, start)
+ * @property {() => Promise<void>} start
+ * @property {() => Promise<void>} stop
+ */
+
+const conflict = (message) => Object.assign(new Error(message), { status: 409 });
+const notFound = (id) => Object.assign(new Error(`no integration "${id}"`), { status: 404 });
+
+export class IntegrationRegistry {
+  /**
+   * @param {object} o
+   * @param {import('../config/settings.js').SettingsStore} o.store
+   * @param {Record<string, string>} o.env environment variables that are set (see config/bootstrap.js)
+   * @param {(msg: string) => void} [o.log]
+   */
+  constructor({ store, env = {}, log = (m) => console.log(m) }) {
+    this.store = store;
+    this.env = env;
+    this.log = log;
+    /** @type {Map<string, Integration>} */
+    this.adapters = new Map();
+    this.problems = new Map(); // id -> message, for stored settings that could not be applied
+    this.queue = Promise.resolve();
+  }
+
+  /** @param {Integration} adapter */
+  register(adapter) {
+    if (this.adapters.has(adapter.id)) throw new Error(`integration ${adapter.id} registered twice`);
+    if (!CATEGORIES.includes(adapter.category)) throw new Error(`integration ${adapter.id}: bad category`);
+    this.adapters.set(adapter.id, adapter);
+    return adapter;
+  }
+
+  get(id) {
+    const a = this.adapters.get(id);
+    if (!a) throw notFound(id);
+    return a;
+  }
+
+  /** Values from environment variables, by field key. */
+  envValues(a) {
+    const out = {};
+    for (const [key, name] of Object.entries(a.env ?? {})) if (this.env[name] != null) out[key] = this.env[name];
+    return out;
+  }
+
+  configuredBy(a) {
+    if (Object.keys(this.envValues(a)).length) return 'env';
+    return this.store.has(a.id) ? 'app' : null;
+  }
+
+  /** Stored values with environment overrides on top and defaults filled in; secrets included. */
+  async effective(a) {
+    const stored = (await this.store.get(a.id)) ?? { values: {}, unreadable: [] };
+    return { values: this.normalize(a, withDefaults(a.schema, { ...stored.values, ...this.envValues(a) })), unreadable: stored.unreadable };
+  }
+
+  normalize(a, values) {
+    return a.normalize ? a.normalize(values) : values;
+  }
+
+  async summary(a) {
+    const { values, unreadable } = await this.effective(a);
+    let st;
+    if (this.problems.has(a.id)) st = { status: 'error', message: this.problems.get(a.id) };
+    else if (unreadable.length) {
+      st = { status: 'error', message: `Stored secrets (${unreadable.join(', ')}) could not be decrypted. Enter them again.` };
+    } else if (!a.isConfigured(values)) st = { status: 'unconfigured' };
+    else st = a.status();
+    return {
+      id: a.id, name: a.name, description: a.description, category: a.category,
+      status: st.status, ...(st.message ? { message: st.message } : {}), configuredBy: this.configuredBy(a),
+    };
+  }
+
+  async list() {
+    return Promise.all([...this.adapters.values()].map((a) => this.summary(a)));
+  }
+
+  async detail(id) {
+    const a = this.get(id);
+    const { values } = await this.effective(a);
+    return {
+      ...(await this.summary(a)),
+      schema: publicSchema(a.schema),
+      values: publicValues(a.schema, values),
+      ...(a.guide ? { guide: a.guide } : {}),
+    };
+  }
+
+  /** Complete values for an update, validated; throws 400 with per-field messages. */
+  async resolve(a, update) {
+    const stored = (await this.store.get(a.id))?.values ?? {};
+    const merged = this.normalize(a, withDefaults(a.schema, { ...mergeUpdate(a.schema, stored, update ?? {}), ...this.envValues(a) }));
+    // A stored secret is never sent to a new address: it has to be entered again with it.
+    const before = this.normalize(a, withDefaults(a.schema, stored));
+    const moved = a.schema.fields.some((f) => ['url', 'host'].includes(f.type) && (merged[f.key] ?? null) !== (before[f.key] ?? null));
+    if (moved) {
+      const kept = a.schema.fields.filter((f) => f.type === 'secret' && stored[f.key] != null && !Object.hasOwn(update ?? {}, f.key));
+      if (kept.length) {
+        throw invalid(`Enter ${kept.map((f) => f.label).join(' and ')} again when you change the address.`,
+          Object.fromEntries(kept.map((f) => [f.key, 'enter it again for the new address'])));
+      }
+    }
+    const values = validateValues(a.schema, merged, { protocols: a.protocols });
+    const problem = a.validate?.(values);
+    if (problem) throw invalid(problem);
+    return values;
+  }
+
+  /** PUT: validate, store, apply. */
+  save(id, update) {
+    const a = this.get(id);
+    return this.serial(async () => {
+      if (this.configuredBy(a) === 'env') throw conflict(`${a.name} is set by environment variables (.env). Change it there.`);
+      const values = await this.resolve(a, update);
+      await this.store.set(a.id, values, secretKeys(a.schema));
+      await this.apply(a);
+      return this.detail(id);
+    });
+  }
+
+  /** DELETE: forget stored values and turn the integration off. */
+  reset(id) {
+    const a = this.get(id);
+    return this.serial(async () => {
+      if (this.configuredBy(a) === 'env') throw conflict(`${a.name} is set by environment variables (.env). Remove it there.`);
+      await this.store.remove(a.id);
+      await this.apply(a);
+      return this.detail(id);
+    });
+  }
+
+  /** Tests unsaved values (merged with the stored ones) without applying them. */
+  async test(id, update) {
+    const a = this.get(id);
+    let values;
+    try {
+      values = await this.resolve(a, update);
+    } catch (err) {
+      if (err.status === 400) return { ok: false, message: err.message, details: { fields: err.fields } };
+      throw err;
+    }
+    try {
+      return await a.test(values);
+    } catch (err) {
+      return { ok: false, message: err.message || 'Test failed' };
+    }
+  }
+
+  /** Configures one adapter from its effective values; a failure is shown as its status, not thrown. */
+  async apply(a) {
+    this.problems.delete(a.id);
+    const { values } = await this.effective(a);
+    let checked = values;
+    if (a.isConfigured(values)) {
+      try {
+        checked = validateValues(a.schema, values, { protocols: a.protocols });
+        const problem = a.validate?.(checked);
+        if (problem) throw new Error(problem);
+      } catch (err) {
+        this.problems.set(a.id, `Settings are not valid: ${err.message}`);
+        await a.configure(null);
+        return;
+      }
+    }
+    try {
+      await a.configure(a.isConfigured(checked) ? checked : null);
+    } catch (err) {
+      this.problems.set(a.id, err.message);
+      this.log(`[integrations] ${a.id} could not be applied: ${err.message}`);
+    }
+  }
+
+  async startAll() {
+    for (const a of this.adapters.values()) {
+      await this.apply(a);
+      await a.start();
+    }
+  }
+
+  async stopAll() {
+    await Promise.all([...this.adapters.values()].map((a) => a.stop().catch(() => {})));
+  }
+
+  serial(fn) {
+    const run = this.queue.then(fn);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+}

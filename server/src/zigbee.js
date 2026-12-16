@@ -51,7 +51,17 @@ export class Zigbee2MQTT {
     this.connect();
   }
 
+  /** Closes the connection and stops reconnecting. */
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    const ws = this.ws;
+    this.ws = null;
+    try { ws?.close(); } catch { /* already closed */ }
+  }
+
   connect() {
+    if (this.stopped) return;
     let ws;
     try { ws = new WebSocket(this.url); } catch (e) { this.lastError = e.message; return this.retry(); }
     this.ws = ws;
@@ -65,6 +75,7 @@ export class Zigbee2MQTT {
     });
     ws.addEventListener('error', () => { this.lastError = `Cannot reach Zigbee2MQTT at ${this.safeUrl}`; });
     ws.addEventListener('close', () => {
+      if (this.ws !== ws) return;
       if (this.connected) { console.log('[zigbee] connection closed'); this.mark('disconnected'); }
       this.connected = false; this.bridgeOnline = false;
       for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Zigbee2MQTT disconnected')); }
@@ -74,7 +85,8 @@ export class Zigbee2MQTT {
   }
 
   retry() {
-    setTimeout(() => this.connect(), this.backoff);
+    if (this.stopped) return;
+    this.retryTimer = setTimeout(() => this.connect(), this.backoff);
     this.backoff = Math.min(this.backoff * 2, 30_000);
   }
 
