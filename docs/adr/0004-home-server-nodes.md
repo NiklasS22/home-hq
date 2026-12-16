@@ -314,5 +314,6 @@ compromised node, a stolen admin session, someone who sees the pairing command.
   files, restarts, agent updates) stays manual through the guides until a later ADR designs it with signed
   artefacts.
 - Losing the hub's `server/data/` means re-enrolling every node, so it belongs in the backup (guide 09).
-- Phase 2 is split into tickets in `stage:refine`, linked to epic #38: server enrollment and credentials, server
-  heartbeat and config, the node agent and its install scripts, the dashboard UI, and the guide and audit update.
+- Phase 2 is split into tickets in `stage:refine` under epic #38: #45 server enrollment and credentials, #46 server
+  heartbeat and config, #47 the node agent and its install scripts, #48 the dashboard UI, #49 the guide and audit
+  update.
