@@ -140,19 +140,6 @@ if ($drive -and $null -ne $drive.Free) {
 }
 if ($needs) { Write-Host "First start or missing parts: $($needs -join ', ') will be downloaded (needs internet, a few minutes)." }
 
-# --- Node.js ---
-if (-not $node.Exe) {
-  if ($node.Installed) { Write-Host "Your Node.js is $($node.Installed); Home HQ needs $($node.Required) or newer." }
-  else { Write-Host "Node.js is not installed; Home HQ uses a portable copy instead." }
-  Install-PortableNode $node.Required
-}
-$node = Use-HomeHqNode $root
-if (-not $node.Exe) { Exit-WithError "Node.js $($node.Required) could not be set up." "Install Node.js $($node.Required) or newer from https://nodejs.org, then start again." }
-if (-not (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue)) {
-  Exit-WithError "npm is missing next to $($node.Exe)." "Reinstall Node.js $($node.Required) from https://nodejs.org (npm is part of it), then start again."
-}
-Write-Host "Node.js $($node.Version)$(if ($node.Portable) { ' (portable, .local)' })"
-
 # --- .env (created once with random passwords) ---
 # Random alphanumeric string from a cryptographic RNG (rejection sampling, so no modulo bias).
 function New-Secret([int]$Length = 28) {
@@ -241,6 +228,25 @@ function Assert-PortUsable($Owner, [int]$Port, [string]$Service, [string]$UrlKey
   Exit-WithError "port $Port ($Service) is used by $(Format-PortOwner $Owner), which is not Home HQ." `
     "Close that program and start again, or move Home HQ to a free port: set $UrlKey=http://localhost:<free port> in .env."
 }
+
+# Checked before any download, so a taken port is reported right away.
+$kcOwner = Get-PortOwner $ports.Keycloak $root
+if ($kcOwner -and $kcOwner.Kind -ne 'keycloak') { Assert-PortUsable $kcOwner $ports.Keycloak 'Keycloak' 'KEYCLOAK_PUBLIC_URL' }
+$apiOwner = Get-PortOwner $ports.Dashboard $root
+if ($apiOwner -and $apiOwner.Kind -notin 'api', 'api-legacy') { Assert-PortUsable $apiOwner $ports.Dashboard 'dashboard' 'DASHBOARD_URL' }
+
+# --- Node.js ---
+if (-not $node.Exe) {
+  if ($node.Installed) { Write-Host "Your Node.js is $($node.Installed); Home HQ needs $($node.Required) or newer." }
+  else { Write-Host "Node.js is not installed; Home HQ uses a portable copy instead." }
+  Install-PortableNode $node.Required
+}
+$node = Use-HomeHqNode $root
+if (-not $node.Exe) { Exit-WithError "Node.js $($node.Required) could not be set up." "Install Node.js $($node.Required) or newer from https://nodejs.org, then start again." }
+if (-not (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue)) {
+  Exit-WithError "npm is missing next to $($node.Exe)." "Reinstall Node.js $($node.Required) from https://nodejs.org (npm is part of it), then start again."
+}
+Write-Host "Node.js $($node.Version)$(if ($node.Portable) { ' (portable, .local)' })"
 
 # --- Java 21 and Keycloak (downloaded once) ---
 if (-not $jdk) {
